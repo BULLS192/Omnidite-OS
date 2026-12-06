@@ -24,7 +24,7 @@ export function projects(value,asOf){
 }
 export function snapshot(value,workspace,now=Date.now()){
  requireValue(exact(value,['schema','source','workspace_id','revision','captured_at','projects'])&&value.schema===SCHEMA&&value.source==='omnidite-os'&&identifier(workspace)&&value.workspace_id===workspace,'Unexpected snapshot source/workspace');
- requireValue(Number.isSafeInteger(value.revision)&&value.revision>=1&&timestamp(value.captured_at)&&Date.parse(value.captured_at)<=now+60000,'Invalid snapshot revision/time');
+ requireValue(Number.isSafeInteger(value.revision)&&value.revision>=1&&value.revision<=2147483647&&timestamp(value.captured_at)&&Date.parse(value.captured_at)<=now+60000,'Invalid snapshot revision/time');
  const clean={schema:SCHEMA,source:'omnidite-os',workspace_id:workspace,revision:value.revision,captured_at:value.captured_at,projects:projects(value.projects,value.captured_at)};
  requireValue(Buffer.byteLength(JSON.stringify(clean))<=MAX_BYTES,'Snapshot exceeds limit');
  return clean;
