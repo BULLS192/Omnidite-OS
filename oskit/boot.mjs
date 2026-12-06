@@ -1,3 +1,4 @@
+import {mountMonitoring} from '../i7/ui.mjs';
 import {createOS} from './core.mjs';
 import {omniditeProfile} from './profiles/omnidite.mjs';
 import {mountOS} from './ui.mjs';
@@ -23,3 +24,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
     )
   );
 }
+
+mountMonitoring();
