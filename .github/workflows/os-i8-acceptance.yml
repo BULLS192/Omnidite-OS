@@ -17,3 +17,10 @@ jobs:
           node-version: '24'
       - run: node --check i7/ui.mjs && node --check i7/contract.mjs && node --check oskit/boot.mjs
       - run: node --test oskit/tests/*.test.mjs
+      - run: |
+          bash scripts/build-static.sh
+          test -f out/i6/activity.mjs
+          test -f out/i7/contract.mjs
+          test -f out/i7/ui.mjs
+          node --input-type=module -e "await import('./out/oskit/ui.mjs'); await import('./out/i7/ui.mjs')"
+          node --check out/service-worker.js
