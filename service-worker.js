@@ -1,9 +1,10 @@
 /* Offline static shell only. Records are stored by the OS Core separately. */
-const CACHE='omnidite-os-shell-v0.2';
+const CACHE='omnidite-os-shell-i8-rc1';
 const FILES=[
   '/', '/index.html', '/styles.css', '/seed.js', '/app.js',
   '/oskit/ui.css','/oskit/access.css','/oskit/boot.mjs',
   '/oskit/core.mjs','/oskit/ui.mjs','/oskit/profiles/omnidite.mjs',
+  '/i6/activity.mjs','/i7/contract.mjs','/i7/ui.mjs',
   '/manifest.webmanifest','/assets/os-icon.svg'
 ];
 self.addEventListener('install',event=>{
