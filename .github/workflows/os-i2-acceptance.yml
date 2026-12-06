@@ -1,0 +1,35 @@
+name: I2 isolated OS portfolio acceptance
+on:
+  push:
+    branches: [feat/os-i2-persistent-portfolio]
+    paths: ['i2/**', '.github/workflows/os-i2-acceptance.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: synthetic-i2-test-only
+          POSTGRES_DB: i2_synthetic
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d i2_synthetic"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      I2_SYNTHETIC_DATABASE_URL: postgresql://postgres:synthetic-i2-test-only@127.0.0.1:5432/i2_synthetic
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm install --prefix i2 --no-audit --no-fund --package-lock=false
+      - run: npm --prefix i2 test
+      - run: node --test oskit/tests/*.test.mjs
