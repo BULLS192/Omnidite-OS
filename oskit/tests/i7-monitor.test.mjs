@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {snapshot,observation,alerts,SCHEMA} from '../../i7/contract.mjs';
+const now=Date.parse('2026-12-06T12:00:00.000Z'),o={target_id:'fixture',provider:'neon',label:'Synthetic only',source:'provider_api',observed_at:new Date(now).toISOString(),state:'ready',metrics:[{key:'logical_size_bytes',unit:'bytes',used:95,limit:100,period:null}]};
+test('portable monitoring validates fixed schema and bounded measurements',()=>{assert.deepEqual(snapshot({schema:SCHEMA,captured_at:o.observed_at,observations:[o]},now).observations,[o]);for(const v of [{...o,token:'secret'},{...o,metrics:[{...o.metrics[0],limit:0}]},{...o,metrics:[{...o.metrics[0],unit:'USD'}]},{...o,metrics:[{...o.metrics[0],used:-1}]},{...o,state:'unavailable'}])assert.throws(()=>observation(v,now));assert.throws(()=>snapshot({schema:SCHEMA,captured_at:o.observed_at,observations:[o,o]},now))});
+test('quota thresholds and staleness do not fabricate availability',()=>{assert.equal(alerts(o,now)[0].level,'critical');assert.equal(alerts({...o,metrics:[{...o.metrics[0],used:80}]},now)[0].level,'warning');assert.deepEqual(alerts({...o,metrics:[{...o.metrics[0],used:null}]},now),[]);assert.match(alerts(o,now+86400001)[0].reason,/Stale/);assert.match(alerts({...o,state:'unavailable',metrics:[]},now)[0].reason,/not proof/)});
