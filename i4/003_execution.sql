@@ -40,7 +40,7 @@ BEGIN
  IF a IS NULL OR f IS NULL OR f!~'^[a-f0-9]{64}$' OR jsonb_typeof(ms) IS DISTINCT FROM 'array' OR jsonb_typeof(ts) IS DISTINCT FROM 'array' OR jsonb_array_length(ms)>400 OR jsonb_array_length(ts)>400 OR octet_length(ms::text)+octet_length(ts::text)>300000 THEN RAISE EXCEPTION 'Invalid execution manifest' USING ERRCODE='22023'; END IF;
  captured:=date_trunc('milliseconds',clock_timestamp());
  FOR item,k IN SELECT value,'m' FROM jsonb_array_elements(ms) UNION ALL SELECT value,'t' FROM jsonb_array_elements(ts) LOOP
- IF jsonb_typeof(item)<>'object' OR NOT(item ?& ARRAY['id','project_id','title','status','progress','due_date','source_updated_at']) OR (SELECT count(*) FROM jsonb_object_keys(item))<>CASE WHEN k='m' THEN 7 ELSE 9 END OR
+ IF jsonb_typeof(item)<>'object' OR NOT(item ?& ARRAY['id','project_id','title','status','progress','due_date','source_updated_at']) OR (SELECT count(*) FROM jsonb_object_keys(item))<>(CASE WHEN k='m' THEN 7 ELSE 9 END) OR
  EXISTS(SELECT 1 FROM unnest(ARRAY['id','project_id','title','status','source_updated_at']) x WHERE jsonb_typeof(item->x)<>'string') OR
  jsonb_typeof(item->'progress')<>'number' OR (item->>'progress')!~'^[0-9]{1,3}$' OR
  NOT(item->'due_date'='null'::jsonb OR (jsonb_typeof(item->'due_date')='string' AND (item->>'due_date')~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) OR
