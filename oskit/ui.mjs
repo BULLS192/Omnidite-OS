@@ -1,5 +1,6 @@
 // Small, dependency-free UI adapter. Legacy portfolio/roadmap is preserved unchanged.
 import {STATUSES,money} from './core.mjs';
+import {projectActivity} from '../i6/activity.mjs';
 
 const MODULES=[
   {id:'crm',view:'os-crm',label:'Clients & Sales',types:['contacts','deals']},
@@ -72,15 +73,15 @@ function createCard(os,type) {
 }
 const summaryCards=(os)=>{
   const data=os.summary();
-  const items=[
-    ['Contacts',data.counts.contacts],
-    ['Open opportunities',os.list('deals').filter(x=>!['Won','Lost'].includes(x.status)).length],
-    ['Projects',data.counts.projects],
-    ['Open tasks',data.counts.tasks-data.completedTasks],
-    ['Pipeline',currentFormat(os,data.pipelineCents)],
-    ['Unpaid invoices',currentFormat(os,data.outstandingCents)]
-  ];
+  const items=[['Contacts',data.counts.contacts],['Open opportunities',os.list('deals').filter(x=>!['Won','Lost'].includes(x.status)).length],['Projects',data.counts.projects],['Open tasks',data.counts.tasks-data.completedTasks]];
   return '<div class="os-kpis">'+items.map(([title,value])=>'<div class="os-kpi"><small>'+escape(title)+'</small><strong>'+escape(value)+'</strong></div>').join('')+'</div>';
+};
+const businessActivity=(os)=>{
+  if(os.profile.id!=='omnidite')return '';
+  try{
+    const report=projectActivity(os),sections=Object.entries(report.counts).map(([kind,counts])=>'<h4>'+escape(kind)+'</h4><div class="os-kpis">'+Object.entries(counts).map(([state,n])=>'<div class="os-kpi"><small>'+escape(state)+'</small><strong>'+escape(n)+'</strong></div>').join('')+'</div>').join('');
+    return '<article class="panel os-entity"><h3>Workspace business activity</h3><p>Local records only. Profile display currency is not per-record currency evidence. No monetary values or client details are transferred. Status counts are not independently verified approvals or transactions.</p>'+sections+'<button type="button" class="btn" data-os-action="export-business-activity">Export activity counts for HQ review</button></article>';
+  }catch(e){return '<article class="panel os-entity"><h3>Business activity unavailable</h3><p>'+escape(e.message)+'</p></article>'}
 };
 const dialog=(os,type,id)=>{
   const data=id?os.find(type,id):null;
@@ -135,6 +136,7 @@ function render(os) {
       '<h2>'+escape(module.label)+'</h2>'+
       '<p>Standalone records under this brand and workspace. No Gauzy connection.</p></div>'+
       (module.id==='crm'?summaryCards(os):'')+
+      (['crm','finance'].includes(module.id)?businessActivity(os):'')+
       (module.types.length?'<div class="os-entity-grid">'+module.types.map(t=>createCard(os,t)).join('')+'</div>':renderSettings(os));
   }
 }
@@ -221,6 +223,7 @@ export function mountOS(os) {
       if(action==='workspace') {
         const name=prompt('New workspace name');if(name!==null){os.addWorkspace(name);render(os);}
       }
+      if(action==='export-business-activity'){if(confirm('Export only selected workspace status counts for manual review in HQ? No contacts, amounts or notes are included.')){const report=projectActivity(os);download(JSON.stringify(report,null,2),'omnidite-business-activity-'+report.workspace_id+'.json')}}
       if(action==='export')download(os.exportBackup(),os.profile.id+'-oscore-backup-'+new Date().toISOString().slice(0,10)+'.json');
       if(action==='import')document.getElementById('oskit-import-input').click();
       if(action==='legacy') {
