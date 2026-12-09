@@ -70,6 +70,8 @@ jobs:
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/documents-forms-inbox-acceptance.sql
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/015_automations_dashboards.sql
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/automations-dashboards-acceptance.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/016_persistent_login.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/persistent-login-acceptance.sql
           node --check v1/board-server.mjs
           node --test v1/board-server.test.mjs
       - name: Install isolated browser test runner
@@ -92,6 +94,7 @@ jobs:
         run: |
           docker exec "${{ job.services.postgres.id }}" pg_dump -U postgres -d os_fixture -Fc --schema=os_v1 > "$RUNNER_TEMP/os-fixture.dump"
           docker exec "${{ job.services.postgres.id }}" createdb -U postgres os_recovery_fixture
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d os_recovery_fixture -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public'
           docker exec -i "${{ job.services.postgres.id }}" pg_restore -U postgres -d os_recovery_fixture --exit-on-error < "$RUNNER_TEMP/os-fixture.dump"
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_recovery_fixture -v ON_ERROR_STOP=1 < v1/recovery-acceptance.sql
           rm -f "$RUNNER_TEMP/os-fixture.dump"
