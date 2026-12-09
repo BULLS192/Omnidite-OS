@@ -658,10 +658,10 @@ export async function boardHealth(request=fetch){
 }
 export function createBoardClient({workspaceId,datasetId,token,request=fetch}){
  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
- if(!uuid.test(workspaceId)||!uuid.test(datasetId)||!(/^[A-Za-z0-9_-]{43,128}$/).test(token))throw Error('Valid scoped credentials required');
+ if(!uuid.test(workspaceId)||!uuid.test(datasetId)||(token!=null&&!(/^[A-Za-z0-9_-]{43,128}$/).test(token)))throw Error('Valid scoped credentials required');
  return async(operation,boardId=null,payload={})=>{
-  const res=await boardFetch('/api/v1/boards',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({workspace_id:workspaceId,dataset_id:datasetId,board_id:boardId,operation,payload})},request);
-  if(!res.ok)throw Error(res.status===401||res.status===403?'Access denied: check your access token or workspace permissions':res.status===404?'Connected service is not configured':res.status===503?'Workspace database is unavailable (503).':'Board request failed ('+res.status+')');
+  const res=await boardFetch('/api/v1/boards',{method:'POST',headers:{'Content-Type':'application/json','X-OS-Session':'1',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({workspace_id:workspaceId,dataset_id:datasetId,board_id:boardId,operation,payload})},request);
+  if(!res.ok)throw Error(res.status===401||res.status===403?res.status===401?'Sign-in required or expired. Sign in again to continue.':'Access denied: check your workspace permissions':res.status===404?'Connected service is not configured':res.status===503?'Workspace database is unavailable (503).':'Board request failed ('+res.status+')');
   const data=await res.json().catch(()=>null);if(!data||!Object.hasOwn(data,'result'))throw Error('Invalid workspace response. Refresh and retry.');return data.result;
  };
 }
@@ -685,14 +685,23 @@ export function connectedLabels(column){
 export function statusLabelColor(column,value){return connectedLabels(column).find(l=>l.name===value)?.color||'#64748b';}
 export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pilotWorkspace}){
  const view=make('section','view os-v1-work os-v1-modern');view.id='os-v1-connected';main.append(view);
- const header=make('header','os-v1-board-header');header.append(make('div','os-v1-kicker','CONNECTED WORK MANAGEMENT'),make('h2','','Connected boards'),make('p','os-v1-note','Sign in to your cloud workspace with your access token. Local pilot records are kept separate.'));
+ const header=make('header','os-v1-board-header');header.append(make('div','os-v1-kicker','CONNECTED WORK MANAGEMENT'),make('h2','','Connected boards'),make('p','os-v1-note','Sign in with your account, or use your existing recovery token to set up a password. Local pilot records are kept separate.'));
  const form=make('form','os-v1-connect-form');
  const input=(label,type)=>{const wrap=make('label','os-v1-connect-label',label),el=make('input','input');el.type=type;el.required=true;el.autocomplete='off';el.setAttribute('aria-label',label);wrap.append(el);form.append(wrap);return el;};
  const workspace=input('Workspace ID','text'),dataset=input('Active dataset ID','text'),credential=input('Scoped access token','password');
- const connect=make('button','os-v1-primary','Connect');connect.type='submit';form.append(connect);
+ const connect=make('button','os-v1-primary','Connect');connect.type='submit';
+ const keep=make('input');keep.type='checkbox';keep.checked=true;keep.setAttribute('aria-label','Keep me signed in');const keepLabel=make('label','os-v1-connect-label','Keep me signed in');keepLabel.prepend(keep);form.append(keepLabel,connect);
+ const switchLogin=make('button','os-v1-secondary','Use email and password');switchLogin.type='button';form.append(switchLogin);
+ const loginForm=make('form','os-v1-connect-form');loginForm.hidden=true;
+ const email=make('input','input'),password=make('input','input');email.type='email';email.required=true;email.autocomplete='username';email.maxLength=254;email.setAttribute('aria-label','Account email');email.placeholder='Email';
+ password.type='password';password.required=true;password.autocomplete='current-password';password.setAttribute('aria-label','Account password');password.placeholder='Password';
+ const signIn=make('button','os-v1-primary','Sign in');signIn.type='submit';const useToken=make('button','os-v1-secondary','Use recovery token');useToken.type='button';
+ loginForm.append(email,password,signIn,useToken,make('p','os-v1-note','First time? Use your existing recovery token, then set up your account from My profile.'));
+ function loginMode(usePassword){credential.parentElement.hidden=usePassword;keepLabel.hidden=usePassword;connect.hidden=usePassword;switchLogin.hidden=usePassword;credential.required=!usePassword;loginForm.hidden=!usePassword;}
+ switchLogin.addEventListener('click',()=>{loginMode(true);email.focus();});useToken.addEventListener('click',()=>{loginMode(false);credential.focus();});
  const notice=make('p','os-v1-note');notice.setAttribute('role','status');
- const body=make('div','os-v1-connected-content');view.append(header,form,notice,body);
- let api=null,ctx=null,active=null,snapshot=null,busy=false,epoch=0,mode='Table',query='',filter='',sort='Position',month=new Date().toISOString().slice(0,7);let drag=null,workRows=[],workMore=false;const chosen=new Set();
+ const body=make('div','os-v1-connected-content');view.append(header,form,loginForm,notice,body);
+ let api=null,ctx=null,active=null,snapshot=null,busy=false,sessionActive=false,epoch=0,mode='Table',query='',filter='',sort='Position',month=new Date().toISOString().slice(0,7);let drag=null,workRows=[],workMore=false;const chosen=new Set();
  let panelMode='boards',profile=null,teams=[],templates=[],inbox=[],dashboards=[],dashboardData=null,directory=null,navData={favorites:[],recent:[]},searchTerm='',searchResults=null,pendingItem=null;const closedGroups=new Set(),closedItems=new Set();let selectedView=null,hiddenColumns=new Set();
  const cloudMenu=make('div','os-v1-cloud-menu');cloudMenu.hidden=true;
  const localSandbox=make('details','os-v1-local-sandbox');localSandbox.hidden=true;localSandbox.append(make('summary','','Local sandbox · not synced'));
@@ -714,7 +723,8 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  function leaveCloud(){localSandbox.before(pilotWorkspace);localSandbox.hidden=true;cloudMenu.hidden=true;cloudMenu.replaceChildren();header.hidden=false;appearance.setCallbacks();appearance.setProfile(null);profile=null;teams=[];templates=[];inbox=[];dashboards=[];dashboardData=null;directory=null;panelMode='boards';navData={favorites:[],recent:[]};searchTerm='';searchResults=null;pendingItem=null;closedFolders.clear();closedGroups.clear();closedItems.clear();selectedView=null;hiddenColumns.clear();}
  const closedFolders=new Set();
  const ask=(label,initial='')=>window.prompt(label,initial)?.trim()||null;
- function reset(){leaveCloud();workRows=[];workMore=false;chosen.clear();mode='Table';query='';filter='';epoch++;api=null;ctx=null;active=null;snapshot=null;body.replaceChildren();form.hidden=false;credential.value='';notice.textContent='Disconnected.';}
+ function resetLocal(){leaveCloud();sessionActive=false;workRows=[];workMore=false;chosen.clear();mode='Table';query='';filter='';epoch++;api=null;ctx=null;active=null;snapshot=null;body.replaceChildren();form.hidden=false;credential.value='';password.value='';loginMode(false);notice.textContent='Disconnected.';}
+ async function reset(){if(busy)return;if(sessionActive){try{await api('auth_logout');}catch(err){notice.textContent='Could not sign out securely. Reconnect to the service and retry.';return;}}resetLocal();}
  async function run(fn){if(busy)return;const e=epoch;busy=true;appearance.setBusy(true);notice.textContent='Working…';try{await fn(e);if(e===epoch)notice.textContent='Connected · database-backed records';}catch(err){if(e===epoch)notice.textContent=err.message;}finally{busy=false;appearance.setBusy(false);}}
  async function loadWork(e,append=false){const after=append?workRows.at(-1):null;const page=await api('work_items',null,after?{after_board:after.board_id,after_item:after.id}:{});if(e!==epoch)return;workRows=append?[...workRows,...page.items]:page.items;workMore=page.has_more===true;mode='My Work';draw();}
  async function load(id,e,record=false){const s=await api('read',id);if(record){await api('record_open',null,{board_id:id});const n=await api('navigation');if(e!==epoch)return;navData=n;}if(e!==epoch)return;if(active!==id){chosen.clear();query='';filter='';selectedView=null;hiddenColumns.clear();sort='Position';}active=id;snapshot=s;draw();}
@@ -738,6 +748,14 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
    if(searchResults){panel.append(make('p','os-v1-note',searchResults.results.length+' matching records'+(searchResults.has_more?' · refine query to see additional results':'')+'.'));for(const hit of searchResults.results){const row=make('div','os-v1-navigation-row');row.append(button(hit.title,'os-v1-itemlink',()=>openBoard(hit.board_id,hit.item_id)),make('span','os-v1-note',hit.kind==='board'?'Board':'Item · '+hit.board_name));panel.append(row);}}
   }body.append(panel);
  }
+ function showAccount(panel){
+  run(async e=>{const account=await api('auth_account');if(e!==epoch)return;panel.querySelector('.os-v1-account-setup')?.remove();const setup=make('section','os-v1-account-setup');setup.append(make('h3','','Account sign-in'));
+   if(account.email){setup.append(make('p','',account.email),make('p','os-v1-note','Your email and password are registered. Use them to sign in again when a session expires. Keep your recovery token safe. Password reset and invitations are not yet available.'));panel.append(setup);return;}
+   setup.append(make('p','os-v1-note','Choose an email and a unique password of at least 12 characters (maximum 72 UTF-8 bytes). Your email is a login identifier, not yet a verified email address. Keep your recovery token safe.'));
+   const form=make('form','os-v1-settings-form'),address=make('input','input'),secret=make('input','input'),confirm=make('input','input');address.type='email';address.required=true;address.maxLength=254;address.autocomplete='username';address.setAttribute('aria-label','New account email');for(const [el,label] of [[secret,'New account password'],[confirm,'Confirm new account password']]){el.type='password';el.required=true;el.minLength=12;el.autocomplete='new-password';el.setAttribute('aria-label',label);}
+   const save=make('button','os-v1-primary','Set up account');save.type='submit';form.append(address,secret,confirm,save);form.addEventListener('submit',ev=>{ev.preventDefault();if(secret.value!==confirm.value||new TextEncoder().encode(secret.value).length>72){notice.textContent='Passwords must match and be no longer than 72 UTF-8 bytes.';return;}const p={email:address.value.trim(),password:secret.value};run(async e=>{await api('auth_enroll',null,p);if(e!==epoch)return;secret.value=confirm.value='';const login=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim()});await login('auth_login',null,p);await enterAuthenticated(login,e,true);panelMode='profile';draw();});});setup.append(form);panel.append(setup);
+  });
+ }
  function renderProfile(){
   const panel=make('section','os-v1-settings-panel');panel.append(make('h2','','My profile'),make('p','os-v1-note','Your workspace profile is private to your authenticated identity. Display name and title are visible in the authorized member directory.'));
   const avatarRow=make('div','os-v1-profile-photo'),photoPreview=make('div');let photo=profile?.avatar_jpeg||null;let reading=false;
@@ -754,7 +772,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   const save=make('button','os-v1-primary','Save profile');save.type='submit';profileForm.append(save);
   profileForm.addEventListener('submit',ev=>{ev.preventDefault();if(reading||!name.value.trim())return;const payload={display_name:name.value.trim(),job_title:title.value.trim(),theme:theme.value,avatar_jpeg:photo};
    run(async e=>{await api('profile_save',null,payload);const p=await api('profile_read');if(e!==epoch)return;setProfile(p);draw();});
-  });panel.append(profileForm);body.append(panel);
+  });panel.append(profileForm,button('Account sign-in settings','os-v1-secondary',()=>showAccount(panel)));body.append(panel);
  }
  function teamMutation(op,p){run(async e=>{await api(op,null,p);const result=await api('team_list');if(e!==epoch)return;teams=result;draw();});}
  function renderTeams(){
@@ -807,7 +825,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  }
  function draw(){
   body.replaceChildren();if(!ctx)return;cloudMenu.replaceChildren();
-  const top=make('div','os-v1-controls');top.append(make('strong','',ctx.workspace.name+' · '+ctx.role),button('Disconnect','os-v1-secondary',reset));
+  const top=make('div','os-v1-controls');top.append(make('strong','',ctx.workspace.name+' · '+ctx.role),button(sessionActive?'Sign out':'Disconnect','os-v1-secondary',reset));
   if(ctx.role==='owner'&&panelMode==='boards'){
    top.append(button('+ Folder','os-v1-secondary',()=>{const name=ask('Folder name');if(name)run(async e=>{await api('create_folder',null,{name});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}),button('+ Board','os-v1-primary',()=>{const name=ask('Board name');if(name)run(async e=>{const v=await api('create_board',null,{name});active=v.id;panelMode='boards';await refresh(e);});}));
   }body.append(top);
@@ -1064,9 +1082,21 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   }
   if(pendingItem){const id=pendingItem;pendingItem=null;const i=s.items.find(x=>x.id===id);if(i)itemDetails(i);}
  }
- async function initialize(){try{const h=await boardHealth();if(h.workspace_id&&h.dataset_id){workspace.value=h.workspace_id;dataset.value=h.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}go(view.id,'Connected boards');}catch{/* Keep pilot available if backend is not enabled. */}}
+ const scopeKey='omnidite-os-login-scope-v1';
+ function rememberScope(){try{localStorage.setItem(scopeKey,JSON.stringify({workspace:workspace.value.trim(),dataset:dataset.value.trim()}));}catch{}}
+ async function configureScope(){const h=await boardHealth();if(h.workspace_id&&h.dataset_id){workspace.value=h.workspace_id;dataset.value=h.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}else if(!workspace.value||!dataset.value){try{const prior=JSON.parse(localStorage.getItem(scopeKey)||'null');if(prior){workspace.value=prior.workspace||'';dataset.value=prior.dataset||'';}}catch{}}return h;}
+ async function enterAuthenticated(candidate,e,persistent){
+  const context=await candidate('context'),rows=await candidate('list'),p=await candidate('profile_read'),n=await candidate('navigation');if(e!==epoch)return;
+  credential.value='';password.value='';api=candidate;ctx={...context,boards:rows};sessionActive=persistent;form.hidden=true;loginForm.hidden=true;setProfile(p);navData=n;rememberScope();enterCloud();if(rows.length)await load(n.recent[0]?.id||rows[0].id,e,true);else draw();
+ }
+ async function initialize(){
+  try{const h=await configureScope();go(view.id,'Connected boards');if(!workspace.value||!dataset.value)return;const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim()});if(busy)return;busy=true;appearance.setBusy(true);notice.textContent='Checking saved sign-in…';
+   try{await enterAuthenticated(candidate,epoch,true);notice.textContent='Connected · database-backed records';}catch{notice.textContent='';loginMode(true);}finally{busy=false;appearance.setBusy(false);}
+  }catch{/* Keep pilot available if backend is not enabled. */}
+ }
  initialize();
- form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;run(async e=>{const info=await boardHealth();if(info.workspace_id&&info.dataset_id){workspace.value=info.workspace_id;dataset.value=info.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim(),token:credential.value});const context=await candidate('context'),rows=await candidate('list'),p=await candidate('profile_read'),n=await candidate('navigation');if(e!==epoch)return;credential.value='';api=candidate;ctx={...context,boards:rows};form.hidden=true;setProfile(p);navData=n;enterCloud();if(rows.length)await load(n.recent[0]?.id||rows[0].id,e,true);else draw();});});
+ form.addEventListener('submit',e=>{e.preventDefault();if(busy||!credential.value)return;run(async e=>{await configureScope();const scope={workspaceId:workspace.value.trim(),datasetId:dataset.value.trim()};let candidate=createBoardClient({...scope,token:credential.value});if(keep.checked){await candidate('auth_exchange');candidate=createBoardClient(scope);}await enterAuthenticated(candidate,e,keep.checked);});});
+ loginForm.addEventListener('submit',e=>{e.preventDefault();if(busy)return;run(async e=>{await configureScope();const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim()});await candidate('auth_login',null,{email:email.value.trim(),password:password.value});await enterAuthenticated(candidate,e,true);});});
  return {canRestore:()=>!!api&&ctx?.role==='owner'&&!busy,openBoard,async restoreReference(payload){
   if(!api||ctx?.role!=='owner'||busy)throw Error('Workspace owner connection required');const e=epoch;busy=true;appearance.setBusy(true);
   try{const result=await api('restore_reference',null,payload);if(e!==epoch)throw Error('Connection changed; reconnect and check the workspace before retrying.');await refresh(e);return result;}finally{busy=false;appearance.setBusy(false);}
