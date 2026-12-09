@@ -1,6 +1,6 @@
 BEGIN;
 DO $$
-DECLARE w uuid;d uuid;b uuid;g uuid;i uuid;c uuid;mc uuid;doc uuid;form uuid;request_id uuid:=gen_random_uuid();event uuid; item_id uuid; a text:=repeat('a',64);e text:=repeat('b',64);v text:=repeat('c',64);s jsonb;payload jsonb;
+DECLARE w uuid;d uuid;b uuid;g uuid;i uuid;c uuid;mc uuid;doc uuid;form uuid;request_id uuid:=gen_random_uuid();event uuid; submitted_id uuid; a text:=repeat('a',64);e text:=repeat('b',64);v text:=repeat('c',64);s jsonb;payload jsonb;
 BEGIN
  INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Productivity fixture') RETURNING id INTO w;
  INSERT INTO os_v1.datasets(workspace_id,kind) VALUES(w,'active') RETURNING id INTO d;
@@ -21,9 +21,9 @@ BEGIN
  payload:=jsonb_build_object('form_id',form,'request_id',request_id,'name','New request','answers',jsonb_build_object(c::text,'Details entered'));
  BEGIN PERFORM os_v1.board_request_v10(e,w,d,b,'form_submit',jsonb_set(payload,'{answers}','{}'));RAISE EXCEPTION 'required answer omitted';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
  BEGIN PERFORM os_v1.board_request_v10(v,w,d,b,'form_submit',payload);RAISE EXCEPTION 'viewer submitted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
- item_id:=(os_v1.board_request_v10(e,w,d,b,'form_submit',payload)->>'id')::uuid;
+ submitted_id:=(os_v1.board_request_v10(e,w,d,b,'form_submit',payload)->>'id')::uuid;
  s:=os_v1.board_request_v10(e,w,d,b,'form_submit',payload);
- IF s->>'id'<>item_id::text OR s->>'reused'<>'true' OR NOT EXISTS(SELECT 1 FROM os_v1.cell_values x WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND x.item_id=item_id AND x.column_id=c AND x.typed_value='"Details entered"') THEN RAISE EXCEPTION 'form persistence/replay failed';END IF;
+ IF s->>'id'<>submitted_id::text OR s->>'reused'<>'true' OR NOT EXISTS(SELECT 1 FROM os_v1.cell_values x WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND x.item_id=submitted_id AND x.column_id=c AND x.typed_value='"Details entered"') THEN RAISE EXCEPTION 'form persistence/replay failed';END IF;
  mc:=(os_v1.board_request_v10(a,w,d,b,'create_column','{"name":"Assignee","kind":"member"}')->>'id')::uuid;
  PERFORM os_v1.board_request_v10(a,w,d,b,'set_cell',jsonb_build_object('item_id',i,'column_id',mc,'value','prod-editor'));
  PERFORM os_v1.board_request_v10(a,w,d,b,'set_cell',jsonb_build_object('item_id',i,'column_id',mc,'value','prod-editor'));
