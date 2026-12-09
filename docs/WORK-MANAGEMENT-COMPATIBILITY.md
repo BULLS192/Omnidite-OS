@@ -134,3 +134,14 @@ Each type has storage schema, typed validation, editor/display, blank semantics,
 
 ## OS-03.5 release gates
 Each slice has source references, demonstrable API and UI acceptance, database isolation, viewer/editor/owner negative tests, keyboard/mobile, production rollback and preserved existing records. Theme/profile, navigation, teams, columns and views are separate gates. No full Monday replacement declaration until tested agreed scope. Do not activate R2 or import backups until Founder revisits storage.
+
+
+## Incremental implementation checkpoint — 2026-12-09
+
+This is an implementation checkpoint, not a replacement for the baseline inventory above or a full compatibility acceptance certificate.
+
+- Previously released: persistent Founder password sign-in and secure sessions, templates, identity-backed member/team assignments, workdocs, authenticated internal forms, assignment inbox, status-change-to-update rules and shared board count dashboards.
+- Candidate release: visible account setup labels and optional password visibility; dependency-only critical-path analysis and float; configurable weekday-based capacity estimates; Pivot view with status/group/assignee/dropdown grouping and numeric sums/averages.
+- Planning assumptions: calendar-day inclusive CPM durations, finish-to-start edges, all tasks eligible at relative day zero; no automated schedule mutation. Missing dates or endpoints yield an explicitly partial analysis. Capacity is a task-day estimate, not actual staff working hours, holidays or availability. Pivot operates on filtered accessible board data and is not yet a persistent shared configuration.
+- Still open: full organization/invitation and recovery flows, user-specific work calendars, advanced shared view/widget configurations, broader automation recipes and scheduling, remaining native column and board interaction semantics, and real archive reconciliation and fidelity.
+- Storage remains paused. No actual historical data is imported, no infrastructure changes are required for this candidate, and deployment is gated by acceptance tests.
