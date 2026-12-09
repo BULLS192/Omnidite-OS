@@ -1,10 +1,11 @@
 import {mountMonitoring} from '../i7/ui.mjs';
 import {createOS} from './core.mjs';
 import {omniditeProfile} from './profiles/omnidite.mjs';
-import {mountOS} from './ui.mjs';
+import {mountOS,mountFoundation} from './ui.mjs';
 try {
   const os=createOS(omniditeProfile,window.localStorage);
   mountOS(os);
+  mountFoundation();
 } catch(error) {
   const notice=document.createElement('div');
   notice.setAttribute('role','alert');
