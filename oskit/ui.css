@@ -278,3 +278,9 @@ body.os-v1 .os-v1-archive-list{max-width:1000px}
 body.os-v1 .os-v1-archive-detail{max-width:none}
 body.os-v1 .os-v1-archive-detail td{max-width:420px;white-space:pre-wrap;overflow-wrap:anywhere}
 body.os-v1 .os-v1-archive-updates .os-v1-update{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Configurable views and status chart */
+body.os-v1 .os-v1-saved-views{padding:6px 0;border-bottom:1px solid var(--os-line)}
+body.os-v1 .os-v1-chart-row{display:grid;grid-template-columns:minmax(90px,170px) minmax(80px,1fr) 45px;align-items:center;gap:12px;padding:7px 0;color:var(--os-text)}
+body.os-v1 .os-v1-chart-track{height:18px;border-radius:4px;background:var(--os-raised);border:1px solid var(--os-line);overflow:hidden}
+body.os-v1 .os-v1-chart-bar{height:100%;border-radius:3px}
