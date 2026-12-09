@@ -64,6 +64,8 @@ jobs:
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/relationships-acceptance.sql
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/012_reference_restore.sql
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/reference-restore-acceptance.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/013_administration_templates.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/administration-templates-acceptance.sql
           node --check v1/board-server.mjs
           node --test v1/board-server.test.mjs
       - name: Install isolated browser test runner
