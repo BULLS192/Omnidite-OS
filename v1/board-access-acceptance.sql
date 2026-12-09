@@ -1,7 +1,7 @@
 -- Disposable superuser fixture setup; all data rolls back.
 BEGIN;
 DO $$
-DECLARE w uuid; d uuid; a uuid; w2 uuid; d2 uuid; b uuid; b2 uuid; ab uuid; g uuid; i uuid; c uuid; x jsonb;
+DECLARE w uuid; d uuid; a uuid; w2 uuid; d2 uuid; b uuid; b2 uuid; ab uuid; g uuid; i uuid; c uuid; x jsonb; hidden_group uuid;
 BEGIN
  INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'API fixture') RETURNING id INTO w;
  INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Other tenant') RETURNING id INTO w2;
@@ -21,6 +21,15 @@ BEGIN
  x:=os_v1.board_request(repeat('b',64),w,d,b,'create_column','{"name":"Budget","kind":"number"}');c:=(x->>'id')::uuid;
  PERFORM os_v1.board_request(repeat('b',64),w,d,b,'set_cell',jsonb_build_object('item_id',i,'column_id',c,'value',42));
  PERFORM os_v1.board_request(repeat('b',64),w,d,b,'post_update',jsonb_build_object('item_id',i,'body','API fixture update'));
+ INSERT INTO os_v1.groups(workspace_id,dataset_id,board_id,name) VALUES(w,d,b2,'Hidden group') RETURNING id INTO hidden_group;
+ INSERT INTO os_v1.items(workspace_id,dataset_id,board_id,group_id,name) VALUES(w,d,b2,hidden_group,'Hidden private task');
+ x:=os_v1.board_request(repeat('c',64),w,d,NULL,'work_items','{}');
+ IF jsonb_array_length(x->'items')<>1 OR x->'items'->0->>'id'<>i::text OR x->>'has_more'<>'false' THEN RAISE EXCEPTION 'workspace assignment isolation failed'; END IF;
+ x:=os_v1.board_request(repeat('d',64),w,d,NULL,'work_items','{}');
+ IF jsonb_array_length(x->'items')<>0 THEN RAISE EXCEPTION 'private assignment leaked'; END IF;
+ x:=os_v1.board_request(repeat('a',64),w,d,NULL,'work_items','{}');
+ IF jsonb_array_length(x->'items')<>2 THEN RAISE EXCEPTION 'owner assignment aggregation failed'; END IF;
+ BEGIN PERFORM os_v1.board_request(repeat('a',64),w,a,NULL,'work_items','{}');RAISE EXCEPTION 'archive assignments exposed';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  x:=os_v1.board_request(repeat('c',64),w,d,b,'read','{}');
  IF x->'editable'<>'false'::jsonb OR x->'values'->0->'typed_value'<>'42'::jsonb OR x->'updates'->0->>'source_author'<>'editor-fixture' THEN RAISE EXCEPTION 'persisted values/role failed'; END IF;
  BEGIN PERFORM os_v1.board_request(repeat('c',64),w,d,b,'rename_item',jsonb_build_object('item_id',i,'name','Forbidden'));RAISE EXCEPTION 'viewer edited';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
