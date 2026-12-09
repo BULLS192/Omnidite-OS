@@ -1,0 +1,40 @@
+-- Synthetic navigation authorization and persistence; rolled back.
+BEGIN;
+DO $$
+DECLARE w uuid;d uuid;b uuid;private_b uuid;g uuid;i uuid;f uuid;child uuid; a text:=repeat('a',64);v text:=repeat('b',64);r jsonb;
+BEGIN
+ INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Navigation fixture') RETURNING id INTO w;
+ INSERT INTO os_v1.datasets(workspace_id,kind) VALUES(w,'active') RETURNING id INTO d;
+ INSERT INTO os_v1.memberships VALUES(w,'nav-owner','owner'),(w,'nav-viewer','viewer');
+ INSERT INTO os_v1.access_tokens(digest,workspace_id,principal_id,expires_at) VALUES(a,w,'nav-owner',now()+interval '1 day'),(v,w,'nav-viewer',now()+interval '1 day');
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Shared needle','workspace') RETURNING id INTO b;
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Secret needle','private') RETURNING id INTO private_b;
+ INSERT INTO os_v1.groups(workspace_id,dataset_id,board_id,name) VALUES(w,d,b,'Tasks') RETURNING id INTO g;
+ INSERT INTO os_v1.items(workspace_id,dataset_id,board_id,group_id,name) VALUES(w,d,b,g,'Needle task') RETURNING id INTO i;
+ INSERT INTO os_v1.items(workspace_id,dataset_id,board_id,group_id,name,source_state) VALUES(w,d,b,g,'Deleted needle','deleted');
+ r:=os_v1.board_request_v4(v,w,d,NULL,'workspace_search','{"query":"needle"}');
+ IF jsonb_array_length(r->'results')<>2 OR r::text LIKE '%Secret needle%' OR r::text LIKE '%Deleted needle%' THEN RAISE EXCEPTION 'search scope failed';END IF;
+ r:=os_v1.board_request_v4(v,w,d,NULL,'workspace_search','{"query":"%"}');
+ IF jsonb_array_length(r->'results')<>0 THEN RAISE EXCEPTION 'search interpreted wildcard';END IF;
+ PERFORM os_v1.board_request_v4(a,w,d,NULL,'set_favorite',jsonb_build_object('board_id',b,'favorite',true));
+ PERFORM os_v1.board_request_v4(a,w,d,NULL,'record_open',jsonb_build_object('board_id',b));
+ r:=os_v1.board_request_v4(a,w,d,NULL,'navigation','{}');
+ IF jsonb_array_length(r->'favorites')<>1 OR jsonb_array_length(r->'recent')<>1 THEN RAISE EXCEPTION 'navigation persistence';END IF;
+ r:=os_v1.board_request_v4(v,w,d,NULL,'navigation','{}');
+ IF jsonb_array_length(r->'favorites')<>0 OR jsonb_array_length(r->'recent')<>0 THEN RAISE EXCEPTION 'navigation principal leakage';END IF;
+ BEGIN PERFORM os_v1.board_request_v4(v,w,d,NULL,'set_favorite',jsonb_build_object('board_id',private_b,'favorite',true));RAISE EXCEPTION 'private board favorite accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM os_v1.board_request_v4(v,w,d,NULL,'set_favorite',jsonb_build_object('board_id',b,'favorite',true));
+ UPDATE os_v1.boards SET visibility='private' WHERE workspace_id=w AND dataset_id=d AND id=b;
+ r:=os_v1.board_request_v4(v,w,d,NULL,'navigation','{}');
+ IF jsonb_array_length(r->'favorites')<>0 THEN RAISE EXCEPTION 'revoked board visible';END IF;
+ INSERT INTO os_v1.folders(workspace_id,dataset_id,name) VALUES(w,d,'Parent') RETURNING id INTO f;
+ INSERT INTO os_v1.folders(workspace_id,dataset_id,parent_id,name) VALUES(w,d,f,'Child') RETURNING id INTO child;
+ BEGIN PERFORM os_v1.board_request_v4(a,w,d,NULL,'move_folder',jsonb_build_object('folder_id',f,'parent_id',child));RAISE EXCEPTION 'cycle accepted';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ BEGIN PERFORM os_v1.board_request_v4(v,w,d,NULL,'move_folder',jsonb_build_object('folder_id',child,'parent_id',null));RAISE EXCEPTION 'viewer moved folder';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM os_v1.board_request_v4(a,w,d,NULL,'move_folder',jsonb_build_object('folder_id',child,'parent_id',null));
+ IF EXISTS(SELECT 1 FROM os_v1.folders x WHERE x.workspace_id=w AND x.dataset_id=d AND x.id=child AND x.parent_id IS NOT NULL) THEN RAISE EXCEPTION 'folder move failed';END IF;
+END $$;
+SET LOCAL ROLE os_v1_api;
+DO $$ BEGIN BEGIN PERFORM count(*) FROM os_v1.board_navigation;RAISE EXCEPTION 'direct navigation access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;END $$;
+RESET ROLE;
+ROLLBACK;
