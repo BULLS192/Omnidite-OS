@@ -1,6 +1,6 @@
 // No backend access unless an isolated active dataset and restricted database role
 // have been provisioned and the production switch has been explicitly enabled.
-import {boardHandler,dbRequest} from './board-server.mjs';
+import {boardHandler,dbRequest,dbAuth} from './board-server.mjs';
 export function enabled(env=process.env){
  if(env.OS_V1_BOARD_ENABLED!=='true'||!env.OS_V1_BOARD_DATABASE_URL)return false;
  try{
@@ -14,7 +14,7 @@ async function configuredHandler(){
  if(!handlerPromise)handlerPromise=import('pg').then(({default:pg})=>{
   const pool=new pg.Pool({connectionString:process.env.OS_V1_BOARD_DATABASE_URL,max:2,connectionTimeoutMillis:5000,statement_timeout:10000,idleTimeoutMillis:10000});
   pool.on('error',()=>console.warn('Board service database unavailable'));
-  return boardHandler(dbRequest(pool),{scope:{workspaceId:process.env.OS_V1_WORKSPACE_ID,datasetId:process.env.OS_V1_DATASET_ID}});
+  return boardHandler(dbRequest(pool),{auth:dbAuth(pool),origin:'https://os.omnidite.com',scope:{workspaceId:process.env.OS_V1_WORKSPACE_ID,datasetId:process.env.OS_V1_DATASET_ID}});
  }).catch(e=>{handlerPromise=undefined;throw e;});
  return handlerPromise;
 }
