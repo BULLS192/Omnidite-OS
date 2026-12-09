@@ -1087,11 +1087,11 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  async function configureScope(){const h=await boardHealth();if(h.workspace_id&&h.dataset_id){workspace.value=h.workspace_id;dataset.value=h.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}else if(!workspace.value||!dataset.value){try{const prior=JSON.parse(localStorage.getItem(scopeKey)||'null');if(prior){workspace.value=prior.workspace||'';dataset.value=prior.dataset||'';}}catch{}}return h;}
  async function enterAuthenticated(candidate,e,persistent){
   const context=await candidate('context'),rows=await candidate('list'),p=await candidate('profile_read'),n=await candidate('navigation');if(e!==epoch)return;
-  credential.value='';password.value='';api=candidate;ctx={...context,boards:rows};sessionActive=persistent;form.hidden=true;loginForm.hidden=true;setProfile(p);navData=n;rememberScope();enterCloud();if(rows.length)await load(n.recent[0]?.id||rows[0].id,e,true);else draw();
+  credential.value='';password.value='';api=candidate;ctx={...context,boards:rows};sessionActive=persistent;form.hidden=true;loginForm.hidden=true;setProfile(p);navData=n;if(persistent)rememberScope();enterCloud();if(rows.length)await load(n.recent[0]?.id||rows[0].id,e,true);else draw();
  }
  async function initialize(){
-  try{const h=await configureScope();go(view.id,'Connected boards');if(!workspace.value||!dataset.value)return;const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim()});if(busy)return;busy=true;appearance.setBusy(true);notice.textContent='Checking saved sign-in…';
-   try{await enterAuthenticated(candidate,epoch,true);notice.textContent='Connected · database-backed records';}catch{notice.textContent='';loginMode(true);}finally{busy=false;appearance.setBusy(false);}
+  try{const h=await configureScope();go(view.id,'Connected boards');if(!workspace.value||!dataset.value)return;const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim()});if(busy)return;busy=true;appearance.setBusy(true);notice.textContent='Checking saved sign-in…';connect.disabled=true;signIn.disabled=true;
+   try{await enterAuthenticated(candidate,epoch,true);notice.textContent='Connected · database-backed records';}catch{notice.textContent='';loginMode(true);}finally{busy=false;appearance.setBusy(false);connect.disabled=false;signIn.disabled=false;}
   }catch{/* Keep pilot available if backend is not enabled. */}
  }
  initialize();
