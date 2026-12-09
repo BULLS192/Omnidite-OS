@@ -472,13 +472,27 @@ export function mountFoundation(){
 
 // OS-03 connected path. A scoped token is held only in the current document, never in
 // localStorage, URLs or logs. No fallback to the pilot for failed authenticated requests.
+// Same-origin cookies carry the hosting-layer session; the scoped token is still required.
+// Never follow redirects, including a hosting sign-in redirect, with the scoped credential.
+export async function boardFetch(path,options={},request=fetch){
+ if(!['/api/v1/boards','/api/v1/board-health'].includes(path))throw Error('Invalid board endpoint');
+ try{return await request(path,{...options,cache:'no-store',credentials:'same-origin',redirect:'error'});}
+ catch{throw Error('Unable to reach the workspace service. Refresh this site and make sure your Vercel session is signed in, then retry.');}
+}
+export async function boardHealth(request=fetch){
+ const res=await boardFetch('/api/v1/board-health',{},request);
+ if(!res.ok)throw Error(res.status===401||res.status===403?'Hosting session expired. Refresh and sign in again.':res.status===503?'Workspace database is unavailable or not configured (503). No token sent.':'Workspace service unavailable ('+res.status+'). No token sent.');
+ const info=await res.json().catch(()=>null);
+ if(!info||info.service!=='omnidite-os-board-v1'||info.configured!==true)throw Error('Workspace service not configured. No token sent.');
+ return info;
+}
 export function createBoardClient({workspaceId,datasetId,token,request=fetch}){
  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  if(!uuid.test(workspaceId)||!uuid.test(datasetId)||!(/^[A-Za-z0-9_-]{43,128}$/).test(token))throw Error('Valid scoped credentials required');
  return async(operation,boardId=null,payload={})=>{
-  const res=await request('/api/v1/boards',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},cache:'no-store',credentials:'omit',redirect:'error',body:JSON.stringify({workspace_id:workspaceId,dataset_id:datasetId,board_id:boardId,operation,payload})});
-  if(!res.ok)throw Error(res.status===401||res.status===403?'Access denied':res.status===404?'Connected service is not configured':'Board request failed ('+res.status+')');
-  const data=await res.json();if(!Object.hasOwn(data,'result'))throw Error('Invalid board response');return data.result;
+  const res=await boardFetch('/api/v1/boards',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({workspace_id:workspaceId,dataset_id:datasetId,board_id:boardId,operation,payload})},request);
+  if(!res.ok)throw Error(res.status===401||res.status===403?'Access denied: check your access token or workspace permissions':res.status===404?'Connected service is not configured':res.status===503?'Workspace database is unavailable (503).':'Board request failed ('+res.status+')');
+  const data=await res.json().catch(()=>null);if(!data||!Object.hasOwn(data,'result'))throw Error('Invalid workspace response. Refresh and retry.');return data.result;
  };
 }
 export function mountConnectedBoards({main,nav,tree,go,make,button}){
@@ -642,7 +656,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
    }}rows(null,0);table.append(tbody);wrap.append(table);section.append(wrap);boardArea.append(section);
   }
  }
- async function initialize(){try{const res=await fetch('/api/v1/board-health',{cache:'no-store',credentials:'omit',redirect:'error'});if(!res.ok)return;const h=await res.json();if(h.service!=='omnidite-os-board-v1'||h.configured!==true)return;if(h.workspace_id&&h.dataset_id){workspace.value=h.workspace_id;dataset.value=h.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}go(view.id,'Connected boards');}catch{/* Keep pilot available if backend is not enabled. */}}
+ async function initialize(){try{const h=await boardHealth();if(h.workspace_id&&h.dataset_id){workspace.value=h.workspace_id;dataset.value=h.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}go(view.id,'Connected boards');}catch{/* Keep pilot available if backend is not enabled. */}}
  initialize();
- form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;run(async e=>{const health=await fetch('/api/v1/board-health',{cache:'no-store',credentials:'omit',redirect:'error'});if(!health.ok)throw Error('Connected service is not configured; no token sent');const info=await health.json();if(info.service!=='omnidite-os-board-v1'||info.configured!==true)throw Error('Connected service is not configured; no token sent');const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim(),token:credential.value});credential.value='';const context=await candidate('context'),rows=await candidate('list');if(e!==epoch)return;api=candidate;ctx={...context,boards:rows};form.hidden=true;draw();});});
+ form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;run(async e=>{const info=await boardHealth();if(info.workspace_id&&info.dataset_id){workspace.value=info.workspace_id;dataset.value=info.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim(),token:credential.value});const context=await candidate('context'),rows=await candidate('list');if(e!==epoch)return;credential.value='';api=candidate;ctx={...context,boards:rows};form.hidden=true;draw();});});
 }
