@@ -36,7 +36,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'not authorized' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM os_v1.datasets x WHERE x.workspace_id=w AND x.id=d AND x.kind='active') THEN RAISE EXCEPTION 'not authorized' USING ERRCODE='42501'; END IF;
  -- serialize all writes for the dataset, including permission checks before changes
- IF op NOT IN ('list','read','context') THEN PERFORM 1 FROM os_v1.datasets x WHERE x.workspace_id=w AND x.id=d FOR UPDATE; END IF;
+ IF op NOT IN ('list','read','context','work_items') THEN PERFORM 1 FROM os_v1.datasets x WHERE x.workspace_id=w AND x.id=d FOR UPDATE; END IF;
  IF op='context' THEN
   RETURN jsonb_build_object('workspace',(SELECT jsonb_build_object('id',x.id,'name',x.name) FROM os_v1.workspaces x WHERE x.id=w),'role',wr,'folders',CASE WHEN wr='owner' THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('id',x.id,'name',x.name,'parent_id',x.parent_id) ORDER BY x.position,x.id),'[]') FROM os_v1.folders x WHERE x.workspace_id=w AND x.dataset_id=d) ELSE '[]'::jsonb END);
  END IF;
@@ -50,6 +50,34 @@ BEGIN
    IF NOT FOUND THEN RAISE EXCEPTION 'invalid folder' USING ERRCODE='22023'; END IF;
   END IF;
   RETURN jsonb_build_object('id',id);
+ END IF;
+ IF op='work_items' THEN
+  -- Read only bounded pages across boards visible to the authenticated principal.
+  -- Canonical fields are projected, never raw source records or private attachment keys.
+  WITH permitted AS (
+   SELECT x.id,x.name FROM os_v1.boards x
+   WHERE x.workspace_id=w AND x.dataset_id=d AND coalesce(x.source_state,'')<>'deleted'
+    AND (wr='owner' OR x.visibility='workspace' OR EXISTS(SELECT 1 FROM os_v1.board_memberships z WHERE z.workspace_id=w AND z.dataset_id=d AND z.board_id=x.id AND z.principal_id=actor))
+  ), page AS (
+   SELECT i.id,i.board_id,i.name,i.parent_id,pb.name AS board_name
+   FROM os_v1.items i JOIN permitted pb ON pb.id=i.board_id
+   WHERE i.workspace_id=w AND i.dataset_id=d AND coalesce(i.source_state,'')<>'deleted'
+    AND ((p->>'after_board') IS NULL OR (i.board_id,i.id)>((p->>'after_board')::uuid,(p->>'after_item')::uuid))
+   ORDER BY i.board_id,i.id LIMIT 201
+  ), projected AS (
+   SELECT q.*,fields.owner,fields.status,fields.due_date
+   FROM page q LEFT JOIN LATERAL (
+    SELECT
+     (array_agg(cv.typed_value #>> '{}' ORDER BY (lower(c.name)='owner') DESC,c.position,c.id) FILTER (WHERE c.kind='person'))[1] AS owner,
+     (array_agg(cv.typed_value #>> '{}' ORDER BY (lower(c.name)='status') DESC,c.position,c.id) FILTER (WHERE c.kind='status'))[1] AS status,
+     (array_agg(cv.typed_value #>> '{}' ORDER BY c.position,c.id) FILTER (WHERE c.kind='date' AND lower(c.name)='due date'))[1] AS due_date
+    FROM os_v1.columns c LEFT JOIN os_v1.cell_values cv ON cv.workspace_id=c.workspace_id AND cv.dataset_id=c.dataset_id AND cv.board_id=c.board_id AND cv.column_id=c.id AND cv.item_id=q.id
+    WHERE c.workspace_id=w AND c.dataset_id=d AND c.board_id=q.board_id
+   ) fields ON true
+  )
+  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(z) ORDER BY z.board_id,z.id) FROM (SELECT * FROM projected ORDER BY board_id,id LIMIT 200) z),'[]'),
+   'has_more',(SELECT count(*)>200 FROM page)) INTO result;
+  RETURN result;
  END IF;
  IF op='list' THEN
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',x.id,'name',x.name,'folder_id',x.folder_id,'visibility',x.visibility) ORDER BY x.position,x.id),'[]') INTO result
