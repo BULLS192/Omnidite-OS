@@ -70,3 +70,23 @@ test('protected board API retains same-origin cookies and does not follow redire
  await assert.rejects(boardHealth(async()=>new Response('',{status:503})),/database is unavailable/);
  await assert.rejects(boardFetch('https://other.invalid',{},request),/Invalid board endpoint/);
 });
+
+test('local archive reader recognizes actual structured backup layout and checks marker counts',async()=>{
+ const {classifyArchiveFiles,readArchiveBoardInfo,readArchiveBoardRows,validConnectedValue}=await import('../ui.mjs');
+ const root='Master/02_Active/active_boards/123/';
+ const file=(path,data)=>{const s=JSON.stringify(data);return {webkitRelativePath:path,size:s.length,text:async()=>s};};
+ const metadata={id:'123',name:'Local fixture',columns:[{id:'status',title:'Status',type:'status'}],groups:[{id:'g',title:'Group'}],views:[]};
+ const item={id:'44',name:'Local item',group:{id:'g'},column_values:[{id:'status',text:'Done'}]};
+ const files=[file(root+'metadata.json',metadata),file(root+'items.json',[item]),file(root+'updates.json',[]),file(root+'complete.json',{id:'123',items:1,updates:0}),file('Master/supplementary_assets/12/complete.json',{id:'12'})];
+ const entries=classifyArchiveFiles(files);assert.equal(entries.length,1);
+ const info=await readArchiveBoardInfo(entries[0]);const rows=await readArchiveBoardRows(info);
+ assert.equal(rows.items[0].name,'Local item');assert.deepEqual(rows.exceptions,{unknown_group:0,missing_parent:0,missing_update_item:0});
+ await assert.rejects(readArchiveBoardRows({...info,complete:{...info.complete,items:2}}),/count mismatch/);
+ await assert.rejects(readArchiveBoardInfo({...entries[0],duplicate:true}),/Duplicate/);
+ assert.equal(validConnectedValue('email','test@example.org'),true);
+ assert.equal(validConnectedValue('email','bad'),false);
+ assert.equal(validConnectedValue('rating',5),true);
+ assert.equal(validConnectedValue('rating',5.5),false);
+ assert.equal(validConnectedValue('hour','23:59'),true);
+ assert.equal(validConnectedValue('hour','24:00'),false);
+});
