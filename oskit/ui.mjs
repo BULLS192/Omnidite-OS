@@ -356,6 +356,95 @@ async function compressProfilePhoto(file){
   throw Error('Could not fit image within the profile photo limit.');
  }finally{bitmap.close();}
 }
+
+// OS-04 local archive reader. Never sends file content to the board API or storage.
+// Only the exact structured backup layout is recognized. No archive extraction,
+// HTML injection, implicit upload, localStorage persistence or execution of source settings.
+export function classifyArchiveFiles(files){
+ const found=new Map();
+ for(const file of files){
+  const path=file.webkitRelativePath||'';
+  const m=/^(.*(?:^|\/)(active_boards|archived_boards)\/([0-9]+))\/(metadata|items|updates|complete)\.json$/.exec(path);
+  if(!m)continue;
+  const [,folder,kind,id,key]=m;
+  if(!found.has(folder))found.set(folder,{folder,kind,id,files:{}});
+  const row=found.get(folder);
+  if(row.files[key])row.duplicate=true;
+  row.files[key]=file;
+ }
+ return [...found.values()].sort((a,b)=>a.folder.localeCompare(b.folder));
+}
+async function readArchiveJson(file,max){
+ if(!file||file.size>max)throw Error('Missing or oversized JSON file');
+ return JSON.parse(await file.text());
+}
+export async function readArchiveBoardInfo(entry){
+ if(entry.duplicate)throw Error('Duplicate file path');
+ const [metadata,complete]=await Promise.all([readArchiveJson(entry.files.metadata,4*1024*1024),readArchiveJson(entry.files.complete,64*1024)]);
+ if(String(metadata?.id)!==entry.id||String(complete?.id)!==entry.id||typeof metadata.name!=='string'||!Array.isArray(metadata.columns)||!Array.isArray(metadata.groups)||!Number.isSafeInteger(complete.items)||complete.items<0||!Number.isSafeInteger(complete.updates)||complete.updates<0)throw Error('Board metadata or marker invalid');
+ if(!entry.files.items||!entry.files.updates)throw Error('Incomplete board files');
+ return {...entry,metadata,complete};
+}
+export async function readArchiveBoardRows(entry){
+ const [items,updates]=await Promise.all([readArchiveJson(entry.files.items,32*1024*1024),readArchiveJson(entry.files.updates,16*1024*1024)]);
+ if(!Array.isArray(items)||!Array.isArray(updates)||items.length!==entry.complete.items||updates.length!==entry.complete.updates)throw Error('Completion marker count mismatch');
+ const ids=new Set(),groupIds=new Set(entry.metadata.groups.map(g=>String(g.id)));
+ for(const item of items){
+  if(item?.id==null||typeof item.name!=='string'||ids.has(String(item.id))||!Array.isArray(item.column_values))throw Error('Malformed or duplicate item');
+  ids.add(String(item.id));
+ }
+ const exceptions={unknown_group:0,missing_parent:0,missing_update_item:0};
+ for(const item of items){
+  if(!groupIds.has(String(item.group?.id)))exceptions.unknown_group++;
+  if(item.parent_item?.id!=null&&!ids.has(String(item.parent_item.id)))exceptions.missing_parent++;
+ }
+ for(const update of updates)if(update.item_id!=null&&!ids.has(String(update.item_id)))exceptions.missing_update_item++;
+ return {items,updates,exceptions};
+}
+export function mountLocalArchive(view,make,button){
+ view.append(make('div','os-v1-kicker','ARCHIVE / LOCAL ONLY'),make('h2','','Archive vault'),make('p','os-v1-note','Open the consolidated Monday.com backup folder to browse captured board structures and historical records locally. No files are uploaded or imported into the database. This is a read-only reference reader, not a restore.'));
+ const picker=make('input','input');picker.type='file';picker.multiple=true;picker.setAttribute('webkitdirectory','');picker.setAttribute('aria-label','Select local Monday backup folder');const notice=make('p','os-v1-note');notice.setAttribute('role','status');
+ const panel=make('div','os-v1-local-archive');let generation=0,rows=[],selected=null,loaded=null,query='',state='all',page=0,itemQuery='',itemPage=0;
+ const clear=()=>{generation++;rows=[];selected=null;loaded=null;query='';state='all';page=0;itemQuery='';itemPage=0;picker.value='';panel.replaceChildren();notice.textContent='Local archive cleared from this page.';};
+ view.append(picker,button('Clear local archive','os-v1-secondary',clear),notice,panel);
+ function draw(){
+  panel.replaceChildren();if(!rows.length)return;
+  const toolbar=make('div','os-v1-controls'),search=make('input','input os-v1-search');search.type='search';search.value=query;search.placeholder='Find archived board';search.setAttribute('aria-label','Search local archive boards');search.addEventListener('change',()=>{query=search.value.trim();page=0;draw();});
+  const filter=make('select','os-v1-select');filter.setAttribute('aria-label','Source board state');for(const [v,n] of [['all','All captured boards'],['active_boards','Originally active'],['archived_boards','Originally archived']]){const o=make('option','',n);o.value=v;filter.append(o);}filter.value=state;filter.addEventListener('change',()=>{state=filter.value;page=0;draw();});toolbar.append(search,filter);panel.append(toolbar);
+  const list=rows.filter(r=>(state==='all'||r.kind===state)&&(!query||[r.metadata.name,r.id].some(v=>String(v).toLowerCase().includes(query.toLowerCase()))));
+  const result=make('div','os-v1-archive-list');result.append(make('p','os-v1-note',list.length+' matching board snapshots'));
+  for(const row of list.slice(page*25,(page+1)*25)){
+   const b=button(row.metadata.name,'os-v1-secondary',async()=>{const ticket=++generation;selected=row;loaded=null;itemPage=0;itemQuery='';notice.textContent='Reading selected board locally…';draw();try{const data=await readArchiveBoardRows(row);if(ticket!==generation)return;loaded=data;notice.textContent='Selected board counts match its completion marker. Not a full integrity or restore test.';draw();}catch(err){if(ticket===generation)notice.textContent=err.message;}});b.setAttribute('aria-label','Open local board '+row.metadata.name+' '+row.id);const line=make('div','os-v1-navigation-row');line.append(b,make('span','os-v1-note',row.kind==='active_boards'?'Active source':'Archived source'),make('span','os-v1-note',row.complete.items+' items'));result.append(line);
+  }
+  const controls=make('div','os-v1-controls');const prev=button('Previous boards','os-v1-secondary',()=>{page--;draw();}),next=button('Next boards','os-v1-secondary',()=>{page++;draw();});prev.disabled=page===0;next.disabled=(page+1)*25>=list.length;controls.append(prev,next);result.append(controls);panel.append(result);
+  if(!selected||!loaded)return;
+  const meta=selected.metadata,detail=make('section','os-v1-settings-panel os-v1-archive-detail');detail.append(make('h2','',meta.name),make('p','os-v1-note','Source board '+selected.id+' · '+loaded.items.length+' items · '+loaded.updates.length+' updates · '+(meta.views||[]).length+' captured view definitions'));
+  const problems=Object.values(loaded.exceptions).reduce((a,b)=>a+b,0);
+  detail.append(make('p','os-v1-note',problems?problems+' unresolved group, parent or update references. Raw source records retained.':'No missing group, parent or update references detected in this board.'));
+  if(meta.description)detail.append(make('p','',String(meta.description).slice(0,4000)));
+  detail.append(make('h3','','Captured columns'),make('p','os-v1-note',meta.columns.map(col=>String(col.title||col.id)+' ('+String(col.type||'unknown')+')').join(' · ')));
+  detail.append(make('h3','','Captured views'),make('p','os-v1-note',Array.isArray(meta.views)?meta.views.map(v=>String(v.name||v.id)+' ('+String(v.type||'unknown')+')').join(' · '):'No view definitions'));
+  const searchItems=make('input','input');searchItems.type='search';searchItems.value=itemQuery;searchItems.placeholder='Search items in this snapshot';searchItems.setAttribute('aria-label','Search local archive items');searchItems.addEventListener('change',()=>{itemQuery=searchItems.value.trim();itemPage=0;draw();});detail.append(searchItems);
+  const matches=loaded.items.filter(i=>!itemQuery||i.name.toLowerCase().includes(itemQuery.toLowerCase()));
+  const paged=matches.slice(itemPage*100,(itemPage+1)*100),groups=new Map(meta.groups.map(g=>[String(g.id),String(g.title||g.id)]));const wrap=make('div','table-wrap'),table=make('table','os-v1-table'),head=make('thead'),tr=make('tr');for(const name of ['Item','Group','Parent',...meta.columns.slice(0,100).map(c=>String(c.title||c.id))])tr.append(make('th','',name));head.append(tr);table.append(head);const tb=make('tbody');
+  for(const item of paged){const row=make('tr');const title=make('td');title.append(button(item.name,'os-v1-itemlink',()=>{detail.querySelector('.os-v1-archive-updates')?.remove();const updates=make('section','os-v1-archive-updates');updates.append(make('h3','',item.name+' · captured updates'));const matching=loaded.updates.filter(u=>String(u.item_id)===String(item.id));for(const u of matching.slice(0,100)){updates.append(make('p','os-v1-update',String(u.body||'').slice(0,10000)));for(const reply of (Array.isArray(u.replies)?u.replies:[]).slice(0,50))updates.append(make('p','os-v1-update','Reply: '+String(reply.body||'').slice(0,10000)));}if(!matching.length)updates.append(make('p','os-v1-note','No captured updates for this item.'));updates.append(make('p','os-v1-note','Update markup is displayed as plain text; attachment bytes are not opened.'));detail.append(updates);updates.scrollIntoView({block:'nearest'});}));row.append(title,make('td','',groups.get(String(item.group?.id))||'Unknown'),make('td','',item.parent_item?.id==null?'—':loaded.items.find(i=>String(i.id)===String(item.parent_item.id))?.name||'Unresolved'));
+   const vals=new Map(item.column_values.map(v=>[String(v.id),v]));for(const col of meta.columns.slice(0,100)){const v=vals.get(String(col.id));row.append(make('td','',v?String(v.text??v.value??'').slice(0,4000):'—'));}tb.append(row);
+  }table.append(tb);wrap.append(table);detail.append(wrap);
+  const paging=make('div','os-v1-controls'),back=button('Previous items','os-v1-secondary',()=>{itemPage--;draw();}),more=button('Next items','os-v1-secondary',()=>{itemPage++;draw();});back.disabled=itemPage===0;more.disabled=(itemPage+1)*100>=matches.length;paging.append(back,make('span','os-v1-note',matches.length+' matching items'),more);detail.append(paging);panel.append(detail);
+ }
+ picker.addEventListener('change',async()=>{
+  const ticket=++generation;selected=null;loaded=null;rows=[];page=0;query='';state='all';panel.replaceChildren();const files=Array.from(picker.files||[]);notice.textContent='Scanning local board metadata…';
+  if(files.length>20000){notice.textContent='Select a smaller backup folder (20,000 file limit).';return;}
+  const candidates=classifyArchiveFiles(files);if(candidates.length>2000){notice.textContent='Select a smaller backup folder (2,000 board limit).';return;}
+  const next=[];let failed=0,metadataBytes=0;for(const entry of candidates){
+   if(ticket!==generation)return;
+   metadataBytes+=(entry.files.metadata?.size||0)+(entry.files.complete?.size||0);if(metadataBytes>128*1024*1024){notice.textContent='Metadata scan exceeds 128 MiB; select a smaller folder.';return;}
+   try{next.push(await readArchiveBoardInfo(entry));}catch{failed++;}
+  }
+  if(ticket!==generation)return;rows=next;notice.textContent=next.length+' readable board snapshots; '+failed+' incomplete or invalid. Files remain on this device. Counts are checked when each board is opened.';draw();
+ });
+}
+
 export function mountFoundation(){
  const main=document.querySelector('.shell main'),sidebar=document.querySelector('.sidebar'),nav=sidebar?.querySelector('nav');
  if(!main||!nav||document.getElementById('os-v1-board'))return;
@@ -406,7 +495,7 @@ export function mountFoundation(){
  function newFolder(workspaceId,parentId){const name=ask('Folder name');if(!name)return;state.folders.push({id:uid(),workspaceId,parentId,name});drawTree();persist();}
  function newBoard(workspaceId,folderId){const name=ask('Board name');if(!name)return;const b={id:uid(),workspaceId,folderId,name,folder:'',groups:[makeGroup('Tasks')],columns:[]};boards.push(b);drawTree();pick(b);}
  const archive=button('▣  Archive vault','nav',e=>{e.stopPropagation();go(archiveView.id,'Archive vault');archive.classList.add('active');});archive.dataset.view=archiveView.id;tree.append(archive);
- archiveView.append(make('div','os-v1-kicker','ARCHIVE / PRIVATE'),make('h2','','Archive vault'),make('p','os-v1-note','No private backups are connected. Browsing, verified file retrieval and selective restoration are reserved for OS-04.'));
+ mountLocalArchive(archiveView,make,button);
  nav.addEventListener('click',e=>{const v=e.target.closest('[data-view]')?.dataset.view;if(v&&v!==boardView.id&&v!==archiveView.id){document.body.classList.remove('os-v1-board-mode');closeMobile();}});
  const header=make('header','os-v1-board-header'),crumb=make('div','os-v1-kicker'),heading=make('h2'),desc=make('p','os-v1-note','Local pilot · Saved on this device only. Do not enter confidential records. No cloud sync.');
  header.append(crumb,heading,desc);
