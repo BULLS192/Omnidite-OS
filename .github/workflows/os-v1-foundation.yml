@@ -46,6 +46,7 @@ jobs:
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/005_board_access.sql
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/board-access-acceptance.sql
           node --check v1/board-server.mjs
+          node --test v1/board-server.test.mjs
       - name: Install isolated browser test runner
         run: |
           npm install --prefix "$RUNNER_TEMP/os-browser" --no-audit --no-fund playwright@1.56.1
