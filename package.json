@@ -31,7 +31,10 @@
       "oskit/profiles/*.mjs",
       "manifest.webmanifest",
       "assets/os-icon.svg",
-      "package.json"
+      "package.json",
+      "i6/activity.mjs",
+      "i7/contract.mjs",
+      "i7/ui.mjs"
     ],
     "asar": true,
     "compression": "normal",
