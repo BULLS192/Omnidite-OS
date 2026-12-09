@@ -90,3 +90,16 @@ test('local archive reader recognizes actual structured backup layout and checks
  assert.equal(validConnectedValue('hour','23:59'),true);
  assert.equal(validConnectedValue('hour','24:00'),false);
 });
+
+test('reference copy preserves parent ordering, rejects missing mappings and never modifies source',async()=>{
+ const {buildArchiveReference}=await import('../ui.mjs');
+ const entry={id:'123',metadata:{name:'Snapshot',groups:[{id:'g',title:'Tasks'}],columns:[{id:'text',title:'Notes'}],views:[{name:'Example'}]}};
+ const parent={id:'1',name:'Parent',group:{id:'g'},column_values:[{id:'text',text:'Reference'}]};
+ const child={id:'2',name:'Child',group:{id:'g'},parent_item:{id:'1'},column_values:[]};
+ const data={items:[child,parent],updates:[{id:'u'}]};
+ const before=JSON.stringify(data);const plan=buildArchiveReference(entry,data);
+ assert.deepEqual(plan.payload.items.map(i=>i.id),['1','2']);assert.equal(plan.payload.items[1].parent,'1');assert.equal(plan.summary.updates_excluded,1);assert.equal(plan.summary.cells,1);assert.equal(JSON.stringify(data),before);
+ assert.throws(()=>buildArchiveReference(entry,{...data,items:[child]}),/parent item is missing/);
+ assert.throws(()=>buildArchiveReference(entry,{...data,items:[{...parent,parent_item:{id:'2'}},child]}),/cycle/);
+ assert.throws(()=>buildArchiveReference(entry,{...data,items:[{...parent,column_values:[{id:'unknown',text:'x'}]}]}),/Unmapped/);
+});
