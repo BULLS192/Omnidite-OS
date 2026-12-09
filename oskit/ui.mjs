@@ -693,14 +693,15 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  const notice=make('p','os-v1-note');notice.setAttribute('role','status');
  const body=make('div','os-v1-connected-content');view.append(header,form,notice,body);
  let api=null,ctx=null,active=null,snapshot=null,busy=false,epoch=0,mode='Table',query='',filter='',sort='Position',month=new Date().toISOString().slice(0,7);let drag=null,workRows=[],workMore=false;const chosen=new Set();
- let panelMode='boards',profile=null,teams=[],templates=[],directory=null,navData={favorites:[],recent:[]},searchTerm='',searchResults=null,pendingItem=null;const closedGroups=new Set(),closedItems=new Set();let selectedView=null,hiddenColumns=new Set();
+ let panelMode='boards',profile=null,teams=[],templates=[],inbox=[],directory=null,navData={favorites:[],recent:[]},searchTerm='',searchResults=null,pendingItem=null;const closedGroups=new Set(),closedItems=new Set();let selectedView=null,hiddenColumns=new Set();
  const cloudMenu=make('div','os-v1-cloud-menu');cloudMenu.hidden=true;
  const localSandbox=make('details','os-v1-local-sandbox');localSandbox.hidden=true;localSandbox.append(make('summary','','Local sandbox · not synced'));
  const link=button('◈  Connected boards','nav',e=>{e.stopPropagation();panelMode='boards';go(view.id,'Connected boards');if(ctx)draw();});link.dataset.view=view.id;tree.append(link,cloudMenu,localSandbox);
- const openPanel=(mode)=>{go(view.id,mode==='profile'?'My profile':mode==='teams'?'Teams':mode==='admin'?'Administration':mode==='home'?'Workspace home':mode==='favorites'?'Favorites':mode==='recent'?'Recent boards':mode==='search'?'Search workspace':mode==='templates'?'Templates':'Connected boards');if(!api)return;run(async e=>{
+ const openPanel=(mode)=>{go(view.id,mode==='profile'?'My profile':mode==='teams'?'Teams':mode==='admin'?'Administration':mode==='home'?'Workspace home':mode==='favorites'?'Favorites':mode==='recent'?'Recent boards':mode==='search'?'Search workspace':mode==='templates'?'Templates':mode==='inbox'?'Inbox':'Connected boards');if(!api)return;run(async e=>{
    if(mode==='profile'){const p=await api('profile_read');if(e!==epoch)return;profile=p;}
    if(mode==='teams'){const rows=await api('team_list');const members=ctx.role==='owner'?await api('directory'):null;if(e!==epoch)return;teams=rows;directory=members;}
    if(mode==='admin'){if(ctx.role!=='owner')return;const members=await api('directory');if(e!==epoch)return;directory=members;}
+   if(mode==='inbox'){const rows=await api('inbox_list');if(e!==epoch)return;inbox=rows;}
    if(mode==='templates'){if(ctx.role!=='owner')return;const rows=await api('template_list');if(e!==epoch)return;templates=rows;}
    if(['home','favorites','recent'].includes(mode)){const n=await api('navigation');if(e!==epoch)return;navData=n;}panelMode=mode;draw();
  });};
@@ -709,7 +710,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  function enterCloud(){pilotWorkspace.hidden=false;localSandbox.hidden=false;localSandbox.append(pilotWorkspace);cloudMenu.hidden=false;header.hidden=true;
    appearance.setCallbacks({profile:()=>openPanel('profile'),theme:theme=>{if(!api||!profile)return;run(async e=>{await api('profile_save',null,profilePayload(profile,theme));if(e!==epoch)return;setProfile(await api('profile_read'));if(panelMode==='profile')draw();});}});
  }
- function leaveCloud(){localSandbox.before(pilotWorkspace);localSandbox.hidden=true;cloudMenu.hidden=true;cloudMenu.replaceChildren();header.hidden=false;appearance.setCallbacks();appearance.setProfile(null);profile=null;teams=[];templates=[];directory=null;panelMode='boards';navData={favorites:[],recent:[]};searchTerm='';searchResults=null;pendingItem=null;closedFolders.clear();closedGroups.clear();closedItems.clear();selectedView=null;hiddenColumns.clear();}
+ function leaveCloud(){localSandbox.before(pilotWorkspace);localSandbox.hidden=true;cloudMenu.hidden=true;cloudMenu.replaceChildren();header.hidden=false;appearance.setCallbacks();appearance.setProfile(null);profile=null;teams=[];templates=[];inbox=[];directory=null;panelMode='boards';navData={favorites:[],recent:[]};searchTerm='';searchResults=null;pendingItem=null;closedFolders.clear();closedGroups.clear();closedItems.clear();selectedView=null;hiddenColumns.clear();}
  const closedFolders=new Set();
  const ask=(label,initial='')=>window.prompt(label,initial)?.trim()||null;
  function reset(){leaveCloud();workRows=[];workMore=false;chosen.clear();mode='Table';query='';filter='';epoch++;api=null;ctx=null;active=null;snapshot=null;body.replaceChildren();form.hidden=false;credential.value='';notice.textContent='Disconnected.';}
@@ -774,6 +775,14 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   const panel=make('section','os-v1-settings-panel');panel.append(make('h2','','Administration'),make('p','os-v1-note','Workspace administration · owner access'),make('h3','','Member directory'),make('p','os-v1-note',(directory?.total||0)+' existing members. Existing editor and viewer roles can be changed. Owner roles are protected. Invitations and permanent login remain a separate security milestone.'));
   const wrap=make('div','table-wrap');const table=make('table','os-v1-table');const th=make('thead'),tr=make('tr');for(const n of ['Name','Job title','Workspace role'])tr.append(make('th','',n));th.append(tr);table.append(th);const tb=make('tbody');for(const m of directory?.members||[]){const row=make('tr');row.append(make('td','',m.display_name),make('td','',m.job_title||'—'));const roleCell=make('td');if(m.role==='owner')roleCell.textContent='owner · protected';else{const chooser=make('select','os-v1-select');chooser.setAttribute('aria-label','Workspace role for '+m.display_name);for(const role of ['editor','viewer']){const o=make('option','',role);o.value=role;chooser.append(o);}chooser.value=m.role;roleCell.append(chooser,button('Save role','os-v1-secondary',()=>{if(chooser.value===m.role)return;if(!window.confirm('Change workspace role for '+m.display_name+'? Board-level permissions still apply.'))return;run(async e=>{await api('set_member_role',null,{principal_id:m.principal_id,role:chooser.value});const next=await api('directory');if(e!==epoch)return;directory=next;draw();});}));}row.append(roleCell);tb.append(row);}table.append(tb);wrap.append(table);panel.append(wrap,button('Manage teams','os-v1-primary',()=>openPanel('teams')));body.append(panel);
  }
+ function renderInbox(){
+  const panel=make('section','os-v1-settings-panel');panel.append(make('h2','','Inbox'),make('p','os-v1-note','Latest 100 assignment notifications from boards you can currently access. No email or push delivery.'));
+  const unread=inbox.filter(x=>!x.read_at).length;panel.append(make('strong','',unread+' unread'));
+  if(!inbox.length)panel.append(make('p','os-v1-note','No assignment notifications.'));
+  for(const item of inbox){const row=make('div','os-v1-navigation-row'),info=make('div');info.append(make('strong','',item.read_at?'Assignment':'New assignment'),make('p','',item.item_name+' · '+item.board_name),make('span','os-v1-note',new Date(item.created_at).toLocaleString()));row.append(info,button('Open task','os-v1-secondary',()=>openBoard(item.board_id,item.item_id)));
+   if(!item.read_at)row.append(button('Mark read','os-v1-secondary',()=>run(async e=>{await api('inbox_read',null,{event_id:item.id});const rows=await api('inbox_list');if(e!==epoch)return;inbox=rows;draw();})));panel.append(row);
+  }body.append(panel);
+ }
  function renderTemplates(){
   if(ctx.role!=='owner')return;
   const panel=make('section','os-v1-settings-panel');panel.append(make('h2','','Board templates'),make('p','os-v1-note','Owner-only reusable board structures. Groups, colors and columns are retained; formulas and mirror references are remapped. No tasks, files, updates, access grants or personal views are included.'));
@@ -790,6 +799,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   const chooser=make('div','os-v1-connected-tree');const root=make('div','os-v1-folder-section');chooser.append(root);
   cloudMenu.append(make('div','os-v1-navlabel',ctx.workspace.name+' WORKSPACE'));
   cloudMenu.append(button('Home','nav',e=>{e.stopPropagation();openPanel('home');}),button('Favorites','nav',e=>{e.stopPropagation();openPanel('favorites');}),button('Recent boards','nav',e=>{e.stopPropagation();openPanel('recent');}),button('Search workspace','nav',e=>{e.stopPropagation();openPanel('search');}));
+  cloudMenu.append(button('Inbox','nav',e=>{e.stopPropagation();openPanel('inbox');}));
   cloudMenu.append(button('My profile','nav',e=>{e.stopPropagation();openPanel('profile');}),button('Teams','nav',e=>{e.stopPropagation();openPanel('teams');}));
   if(ctx.role==='owner')cloudMenu.append(button('Administration','nav',e=>{e.stopPropagation();openPanel('admin');}),button('Templates','nav',e=>{e.stopPropagation();openPanel('templates');}));
   function branch(parent,container,seen=new Set()){
@@ -805,7 +815,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
    }
   }
   branch(null,root);cloudMenu.append(chooser);
-  if(['home','favorites','recent','search'].includes(panelMode)){renderNavigation();return;}if(panelMode==='profile'){renderProfile();return;}if(panelMode==='teams'){renderTeams();return;}if(panelMode==='admin'){renderAdmin();return;}if(panelMode==='templates'){renderTemplates();return;}
+  if(['home','favorites','recent','search'].includes(panelMode)){renderNavigation();return;}if(panelMode==='profile'){renderProfile();return;}if(panelMode==='teams'){renderTeams();return;}if(panelMode==='admin'){renderAdmin();return;}if(panelMode==='templates'){renderTemplates();return;}if(panelMode==='inbox'){renderInbox();return;}
   if(!snapshot||!active){body.append(make('h2','','Your workspace'),make('p','os-v1-note',ctx.boards?.length?'Select a board in the workspace sidebar.':'No boards yet. Create your first board to begin.'));return;}
   const s=snapshot,edit=s.editable===true;const actions=make('div','os-v1-controls os-v1-board-title');actions.append(make('h2','',s.board.name));const fav=navData.favorites.some(x=>x.id===s.board.id);const star=button(fav?'★':'☆','os-v1-favorite',()=>favoriteBoard(s.board.id));star.setAttribute('aria-label',fav?'Remove board from favorites':'Add board to favorites');star.setAttribute('aria-pressed',String(fav));actions.append(star);
   if(edit){
@@ -813,9 +823,33 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
     actions.append(button('Rename board','os-v1-secondary',()=>{const name=ask('Board name',s.board.name);if(name)mutate('rename_board',{name});}),button('+ Group','os-v1-secondary',()=>{const name=ask('Group name');if(name)mutate('create_group',{name});}),button('+ Column','os-v1-secondary',()=>showColumnCenter()));
     if(ctx.role==='owner'){const folder=make('select','os-v1-select');folder.setAttribute('aria-label','Move board to folder');for(const f of [{id:'',name:'No folder'},...(ctx.folders||[])]){const o=make('option','',f.name);o.value=f.id;folder.append(o);}folder.value=s.board.folder_id||'';folder.addEventListener('change',()=>mutate('move_board',{folder_id:folder.value||null}));actions.append(folder);}
   }
+  actions.append(button('Workdocs','os-v1-secondary',()=>showWorkdocs()),button('Forms','os-v1-secondary',()=>showForms()));
   body.append(actions);
   if(s.board.description)body.append(make('p','os-v1-board-description',s.board.description));
   function editorPanel(title){body.querySelector('.os-v1-config-panel')?.remove();const panel=make('section','os-v1-settings-panel os-v1-config-panel');panel.append(make('h3','',title));actions.after(panel);return panel;}
+  function showWorkdocs(){
+   const panel=editorPanel('Workdocs');panel.append(make('p','os-v1-note','Board-scoped plain-text documents. Edits use a revision check to prevent overwriting newer changes.'));
+   function editDocument(doc){
+    panel.querySelector('.os-v1-doc-editor')?.remove();const form=make('form','os-v1-settings-form os-v1-doc-editor'),title=make('input','input'),content=make('textarea','input');title.setAttribute('aria-label','Document title');title.required=true;title.maxLength=180;title.value=doc?.title||'';content.setAttribute('aria-label','Document body');content.maxLength=20000;content.rows=12;content.value=doc?.body||'';title.readOnly=content.readOnly=!edit;form.append(title,content);
+    if(doc)form.append(make('p','os-v1-note','Revision '+doc.revision));if(edit){const save=make('button','os-v1-primary','Save document');save.type='submit';form.append(save);form.addEventListener('submit',ev=>{ev.preventDefault();if(!title.value.trim())return;run(async e=>{await api('doc_save',active,{doc_id:doc?.id||null,revision:doc?.revision||null,title:title.value.trim(),body:content.value});if(e!==epoch)return;await refresh(e);showWorkdocsCurrent();});});if(doc)form.append(button('Archive document','os-v1-secondary',()=>{if(window.confirm('Archive this document? Board items remain unchanged.'))mutate('doc_archive',{doc_id:doc.id,revision:doc.revision});}));}
+    form.append(button('Close document','os-v1-secondary',()=>form.remove()));panel.append(form);
+   }
+   if(edit)panel.append(button('+ Document','os-v1-primary',()=>editDocument(null)));for(const doc of s.workdocs||[])panel.append(button(doc.title,'os-v1-itemlink',()=>editDocument(doc)));
+   if(!(s.workdocs||[]).length)panel.append(make('p','os-v1-note','No documents yet.'));
+  }
+  function showWorkdocsCurrent(){body.querySelector('.os-v1-board-title')?.querySelectorAll('button').forEach(b=>{if(b.textContent==='Workdocs')b.click();});}
+  function showForms(){
+   const panel=editorPanel('Forms');panel.append(make('p','os-v1-note','Internal intake forms create tasks in a selected group. Only authenticated board editors and owners may submit. Public links are not enabled.'));
+   const create=()=>{panel.querySelector('.os-v1-form-editor')?.remove();const form=make('form','os-v1-settings-form os-v1-form-editor'),title=make('input','input'),group=make('select','os-v1-select');title.required=true;title.maxLength=180;title.setAttribute('aria-label','Form title');group.setAttribute('aria-label','Destination group');group.required=true;for(const g of s.groups){const o=make('option','',g.name);o.value=g.id;group.append(o);}form.append(title,group,make('p','os-v1-note','Select up to 12 text fields. Item name is always required.'));
+    const choices=[];for(const col of s.columns.filter(c=>['text','long_text'].includes(c.kind))){const row=make('div','os-v1-controls'),use=make('input'),required=make('input');use.type=required.type='checkbox';use.setAttribute('aria-label','Include '+col.name);required.setAttribute('aria-label','Require '+col.name);const label=make('label','',col.name);label.prepend(use);const req=make('label','','Required');req.prepend(required);row.append(label,req);form.append(row);choices.push({col,use,required});}
+    const save=make('button','os-v1-primary','Create form');save.type='submit';form.append(save,button('Cancel','os-v1-secondary',()=>form.remove()));form.addEventListener('submit',e=>{e.preventDefault();const fields=choices.filter(x=>x.use.checked).map(x=>({column_id:x.col.id,required:x.required.checked}));if(fields.length>12){notice.textContent='Choose up to 12 fields';return;}mutate('form_create',{title:title.value.trim(),group_id:group.value,fields});});panel.append(form);
+   };
+   function submitForm(spec){panel.querySelector('.os-v1-form-editor')?.remove();const form=make('form','os-v1-settings-form os-v1-form-editor'),name=make('input','input');name.required=true;name.maxLength=180;name.setAttribute('aria-label','Request name');name.placeholder='Item name';form.append(make('h3','',spec.title),name);
+    const fields=[];for(const field of spec.fields){const col=s.columns.find(c=>c.id===field.column_id);if(!col)continue;const label=make('label','',col.name),input=make(col.kind==='long_text'?'textarea':'input','input');input.required=field.required;input.maxLength=4000;input.setAttribute('aria-label','Answer '+col.name);label.append(input);form.append(label);fields.push({field,input});}
+    const submit=make('button','os-v1-primary','Submit request');submit.type='submit';form.append(submit,button('Cancel','os-v1-secondary',()=>form.remove()));const request_id=crypto.randomUUID();form.addEventListener('submit',ev=>{ev.preventDefault();const answers=Object.fromEntries(fields.map(x=>[x.field.column_id,x.input.value]));mutate('form_submit',{form_id:spec.id,request_id,name:name.value.trim(),answers});});panel.append(form);
+   }
+   if(edit)panel.append(button('+ Form','os-v1-primary',create));for(const spec of s.forms||[]){const row=make('div','os-v1-navigation-row');row.append(make('strong','',spec.title),make('span','os-v1-note',spec.fields.length+' fields'));if(edit)row.append(button('Open '+spec.title,'os-v1-secondary',()=>submitForm(spec)),button('Archive form','os-v1-secondary',()=>{if(window.confirm('Archive this form? Submitted items remain.'))mutate('form_archive',{form_id:spec.id});}));panel.append(row);}if(!(s.forms||[]).length)panel.append(make('p','os-v1-note','No forms yet.'));
+  }
   function showBoardAccess(){
    run(async e=>{const roster=await api('board_access',active);if(e!==epoch)return;const panel=editorPanel('Board access');panel.append(make('p','os-v1-note',s.board.visibility==='workspace'?'Workspace boards are readable by all members. Explicit viewer access can restrict an editor; removing an explicit role returns to workspace defaults.':'Private boards require an explicit role except for workspace owners. Removing access does not delete their profile or tasks.'));
    for(const m of roster){const row=make('div','os-v1-navigation-row');row.append(make('span','',m.name+' · '+m.workspace_role));if(m.workspace_role==='owner'){row.append(make('span','os-v1-note','Owner access'));panel.append(row);continue;}const sel=make('select','os-v1-select');sel.setAttribute('aria-label','Board access for '+m.name);
