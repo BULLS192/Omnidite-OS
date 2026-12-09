@@ -1,0 +1,38 @@
+BEGIN;
+DO $$
+DECLARE w uuid;d uuid;b uuid;g uuid;i uuid;c uuid;tc uuid;tm uuid;vid uuid;a text:=repeat('a',64);v text:=repeat('b',64);s jsonb;cfg jsonb;
+BEGIN
+ INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Shared views fixture') RETURNING id INTO w;
+ INSERT INTO os_v1.datasets(workspace_id,kind) VALUES(w,'active') RETURNING id INTO d;
+ INSERT INTO os_v1.memberships VALUES(w,'views-owner','owner'),(w,'views-viewer','viewer');
+ INSERT INTO os_v1.access_tokens(digest,workspace_id,principal_id,expires_at) VALUES(a,w,'views-owner',now()+interval '1 day'),(v,w,'views-viewer',now()+interval '1 day');
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Shared fixture','private') RETURNING id INTO b;
+ INSERT INTO os_v1.groups(workspace_id,dataset_id,board_id,name) VALUES(w,d,b,'Tasks') RETURNING id INTO g;
+ INSERT INTO os_v1.items(workspace_id,dataset_id,board_id,group_id,name) VALUES(w,d,b,g,'Assigned fixture') RETURNING id INTO i;
+ c:=(os_v1.board_request_v12(a,w,d,b,'create_column','{"name":"Assignee","kind":"member"}')->>'id')::uuid;
+ tc:=(os_v1.board_request_v12(a,w,d,b,'create_column','{"name":"Team","kind":"team"}')->>'id')::uuid;
+ PERFORM os_v1.board_request_v12(a,w,d,b,'set_board_access','{"principal_id":"views-viewer","role":"viewer"}');
+ PERFORM os_v1.board_request_v12(a,w,d,b,'set_cell',jsonb_build_object('item_id',i,'column_id',c,'value','views-viewer'));
+ cfg:='{"query":"","filter":"","sort":"Position","hidden":[],"pivot_group":"group","pivot_numeric":""}';
+ vid:=(os_v1.board_request_v12(a,w,d,b,'shared_view_save',jsonb_build_object('name','Shared pivot','kind','Pivot','settings',cfg))->>'id')::uuid;
+ s:=os_v1.board_request_v12(v,w,d,b,'read','{}');
+ IF s->'shared_views'->0->>'id'<>vid::text OR s->'shared_views'->0->'settings'<>cfg THEN RAISE EXCEPTION 'shared view unavailable';END IF;
+ BEGIN PERFORM os_v1.board_request_v12(v,w,d,b,'shared_view_archive',jsonb_build_object('view_id',vid));RAISE EXCEPTION 'viewer archived shared view';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM os_v1.board_request_v12(a,w,d,b,'shared_view_save',jsonb_build_object('name','Invalid','kind','Pivot','settings',jsonb_set(cfg,'{pivot_numeric}',to_jsonb(gen_random_uuid()::text))));RAISE EXCEPTION 'unmapped measure accepted';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ s:=os_v1.board_request_v12(v,w,d,NULL,'work_items','{}');IF s->'items'->0->>'assigned_to_me'<>'true' THEN RAISE EXCEPTION 'member assignment flag missing';END IF;
+ s:=os_v1.board_request_v12(a,w,d,NULL,'work_items','{}');IF s->'items'->0->>'assigned_to_me'<>'false' THEN RAISE EXCEPTION 'other member matched';END IF;
+ PERFORM os_v1.board_request_v12(a,w,d,b,'set_cell',jsonb_build_object('item_id',i,'column_id',c,'value',NULL));
+ tm:=(os_v1.board_request_v12(a,w,d,NULL,'team_create','{"name":"Fixture team"}')->>'id')::uuid;
+ PERFORM os_v1.board_request_v12(a,w,d,NULL,'team_add_member',jsonb_build_object('team_id',tm,'principal_id','views-viewer'));
+ PERFORM os_v1.board_request_v12(a,w,d,b,'set_cell',jsonb_build_object('item_id',i,'column_id',tc,'value',tm::text));
+ IF os_v1.board_request_v12(v,w,d,NULL,'work_items','{}')->'items'->0->>'assigned_to_me'<>'true' THEN RAISE EXCEPTION 'team assignment flag missing';END IF;
+ PERFORM os_v1.board_request_v12(a,w,d,b,'set_board_access','{"principal_id":"views-viewer","role":null}');
+ IF jsonb_array_length(os_v1.board_request_v12(v,w,d,NULL,'work_items','{}')->'items')<>0 THEN RAISE EXCEPTION 'revoked assignment exposed';END IF;
+ BEGIN PERFORM os_v1.board_request_v12(v,w,d,b,'read','{}');RAISE EXCEPTION 'revoked view readable';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM os_v1.board_request_v12(a,w,d,b,'shared_view_archive',jsonb_build_object('view_id',vid));
+ IF jsonb_array_length(os_v1.board_request_v12(a,w,d,b,'read','{}')->'shared_views')<>0 THEN RAISE EXCEPTION 'archive failed';END IF;
+END $$;
+SET LOCAL ROLE os_v1_api;
+DO $$ BEGIN BEGIN PERFORM count(*) FROM os_v1.shared_views;RAISE EXCEPTION 'direct shared view access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;END $$;
+RESET ROLE;
+ROLLBACK;
