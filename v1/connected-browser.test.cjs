@@ -119,6 +119,28 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await board.getByLabel('Rating for Renamed fixture item',{exact:true}).waitFor();
 
 
+  async function addColumn(name,type){
+   await board.getByRole('button',{name:'+ Column',exact:true}).click();
+   await board.getByLabel('New column name').fill(name);await board.getByLabel('Column type').selectOption(type);
+   await board.getByRole('button',{name:'Create column'}).click();await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  }
+  await addColumn('Effort','number');await addColumn('Rate','number');
+  await board.getByLabel('Effort for Renamed fixture item',{exact:true}).fill('6');await board.getByLabel('Effort for Renamed fixture item',{exact:true}).press('Tab');await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  await board.getByLabel('Rate for Renamed fixture item',{exact:true}).fill('4');await board.getByLabel('Rate for Renamed fixture item',{exact:true}).press('Tab');await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  await addColumn('Total','formula');await board.getByRole('button',{name:'Configure Total',exact:true}).click();
+  await board.getByLabel('Left operand',{exact:true}).selectOption({label:'Effort'});await board.getByLabel('Right operand',{exact:true}).selectOption({label:'Rate'});await board.getByLabel('Operator',{exact:true}).selectOption('*');await board.getByRole('button',{name:'Save configuration',exact:true}).click();
+  await board.getByLabel('Total for Renamed fixture item',{exact:true}).getByText('24',{exact:true}).waitFor();
+  await addColumn('Related','connect_board');await addColumn('Mirrored effort','mirror');
+  await board.getByRole('button',{name:'Configure Mirrored effort',exact:true}).click();await board.getByLabel('Connection column',{exact:true}).selectOption({label:'Related'});await board.getByLabel('Target column name',{exact:true}).fill('Effort');await board.getByRole('button',{name:'Save configuration',exact:true}).click();await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  await board.getByRole('button',{name:'Connect Related for Persistent connected task',exact:true}).click();
+  await board.getByLabel('Target board',{exact:true}).selectOption({label:'Fixture board'});await board.getByLabel('Target item',{exact:true}).selectOption({label:'Renamed fixture item'});await board.getByRole('button',{name:'Save connection',exact:true}).click();
+  await board.getByLabel('Mirrored effort for Persistent connected task',{exact:true}).getByText('6',{exact:true}).waitFor();
+  await addColumn('Planned range','timeline');await board.getByLabel('Planned range start for Renamed fixture item',{exact:true}).fill('2026-12-01');await board.getByLabel('Planned range end for Renamed fixture item',{exact:true}).fill('2026-12-09');
+  await board.getByLabel('Planned range end for Renamed fixture item',{exact:true}).locator('..').getByRole('button',{name:'Set range',exact:true}).click();
+  await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  await board.getByRole('button',{name:'Gantt',exact:true}).click();await board.locator('.os-v1-timeline-row').getByRole('button',{name:'Renamed fixture item',exact:true}).waitFor();
+  await board.getByRole('button',{name:'Workload',exact:true}).click();await board.getByRole('heading',{name:'Workload by assignee'}).waitFor();
+  await board.getByRole('button',{name:'Table',exact:true}).click();
   await board.getByRole('combobox',{name:'Status for Persistent connected task'}).selectOption('Done');
   await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
   await board.getByRole('button',{name:'Persistent connected task',exact:true}).click();
