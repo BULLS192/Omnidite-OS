@@ -1,0 +1,39 @@
+import {createServer} from 'node:http';
+import {createHash} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const OPS=new Set(['list','read','create_board','rename_board','create_group','create_column','create_item','rename_item','set_cell','post_update','soft_delete_item']);
+const ROOT_OPS=new Set(['list','create_board']);
+const EXACT=['workspace_id','dataset_id','board_id','operation','payload'];
+export const BOARD_PATH='/api/v1/boards';
+export const hashToken=t=>createHash('sha256').update(t).digest('hex');
+export const dbRequest=db=>async (digest,b)=>(await db.query('select os_v1.board_request($1,$2,$3,$4,$5,$6::jsonb) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload)])).rows[0].result;
+async function parse(req){
+ if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');
+ const chunks=[];let n=0;for await(const c of req){n+=c.length;if(n>40000)throw Error('Too large');chunks.push(c);}
+ const b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+ if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==EXACT.length||!EXACT.every(k=>Object.hasOwn(b,k))||!UUID.test(b.workspace_id)||!UUID.test(b.dataset_id)||!OPS.has(b.operation)||!(ROOT_OPS.has(b.operation)?b.board_id===null:UUID.test(b.board_id))||!b.payload||typeof b.payload!=='object'||Array.isArray(b.payload))throw Error('Invalid request');
+ return b;
+}
+export function boardHandler(request){
+ if(typeof request!=='function')throw Error('Missing board service');
+ return async(req,res)=>{
+ const send=(status,v)=>{if(res.destroyed)return;res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(v));};
+ if(req.url!==BOARD_PATH)return send(404,{error:'Unavailable'});
+ if(req.method!=='POST')return send(405,{error:'Method not allowed'});
+ const m=/^Bearer ([A-Za-z0-9_-]{43,128})$/.exec(req.headers.authorization||'');
+ if(!m)return send(401,{error:'Unauthorized'});
+ let b;try{b=await parse(req);}catch{return send(400,{error:'Invalid request'});}
+ try{return send(200,{result:await request(hashToken(m[1]),b)});}
+ catch(e){return send(e.code==='42501'?403:['23503','23514','22023','22P02','22007','22008','23502'].includes(e.code)?400:['23505','40001','40P01'].includes(e.code)?409:503,{error:'Board request rejected'});}
+ };
+}
+export async function start(env=process.env){
+ if(env.OS_V1_BOARD_ENABLED!=='true'||!env.OS_V1_BOARD_DATABASE_URL)throw Error('Board service disabled');
+ const {default:pg}=await import('pg');
+ const db=new pg.Pool({connectionString:env.OS_V1_BOARD_DATABASE_URL,max:2,connectionTimeoutMillis:5000,statement_timeout:10000});
+ db.on('error',()=>console.warn('Board database unavailable'));
+ const server=createServer(boardHandler(dbRequest(db)));server.requestTimeout=15000;server.headersTimeout=5000;
+ server.listen(Number(env.OS_V1_BOARD_PORT||8793),'127.0.0.1');server.on('close',()=>db.end());return server;
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)start().catch(()=>{console.error('OS board service unavailable');process.exitCode=1});
