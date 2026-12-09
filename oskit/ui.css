@@ -156,3 +156,16 @@ body.os-v1 .os-v1-detail .os-v1-subitem input{margin:0;width:auto}
 body.os-v1 .os-v1-update{background:#f3f6fa;padding:10px;border-radius:6px;font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
 body.os-v1.os-v1-collapsed .shell{grid-template-columns:minmax(0,1fr)}
 @media(max-width:700px){body.os-v1 .shell{grid-template-columns:minmax(0,1fr)}body.os-v1 .os-v1-modern{padding:0 12px 20px}body.os-v1 .os-v1-modern h2{font-size:24px}body.os-v1 .os-v1-board-header{padding-top:16px}body.os-v1 .os-v1-controls{gap:6px}body.os-v1 .os-v1-stats{gap:9px;flex-wrap:wrap}body.os-v1 .os-v1-detail{top:0;z-index:30}body.os-v1 .os-v1-kanban{grid-template-columns:repeat(4,220px)}body.os-v1.os-v1-board-mode .topbar .actions{display:none}body.os-v1.os-v1-board-mode .os-mobile-tabs{padding:7px 10px}}
+
+/* OS-03 persistent pilot controls and alternate views. */
+body.os-v1 .os-v1-tree-tools{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 5px 10px}
+body.os-v1 .os-v1-tree-action{border:0;background:#ffffff0c;color:#c6d9eb;font-size:10px;padding:4px 6px;border-radius:3px;cursor:pointer}
+body.os-v1 .os-v1-tree-action:hover{background:#ffffff20}
+body.os-v1 .os-v1-views{gap:16px;overflow:auto;white-space:nowrap}
+body.os-v1 .os-v1-schedule{border:1px solid #e0e6ee;border-radius:8px;padding:14px;overflow:auto}
+body.os-v1 .os-v1-schedule-row{display:grid;grid-template-columns:minmax(200px,1.6fr) repeat(3,minmax(120px,1fr));gap:8px;align-items:center;border-bottom:1px solid #e5eaf0;padding:8px;font-size:13px;min-width:650px}
+body.os-v1 .os-v1-timeline-row{display:grid;grid-template-columns:minmax(180px,260px) minmax(400px,1fr);gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid #e5eaf0}
+body.os-v1 .os-v1-timeline-track{height:26px;background:repeating-linear-gradient(90deg,#f4f7fb 0,#f4f7fb calc(10% - 1px),#e0e6ee calc(10% - 1px),#e0e6ee 10%);position:relative;border-radius:4px}
+body.os-v1 .os-v1-timeline-track span{position:absolute;top:4px;height:18px;border-radius:4px;min-width:3px}
+body.os-v1 .os-v1-calendar-group{display:flex;flex-wrap:wrap;align-items:center;gap:12px;border-bottom:1px solid #e0e6ee;padding:9px}
+body.os-v1 .os-v1-calendar-group h3{min-width:110px;font-size:14px;color:#245d87}
