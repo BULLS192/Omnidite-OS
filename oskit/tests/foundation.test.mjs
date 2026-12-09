@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {foundationBoards,foundationRows,makeBoardDemo,filterDemoItems} from '../ui.mjs';
+import {foundationBoards,foundationRows,makeBoardDemo,filterDemoItems,createPilotStore,validPilotValue,PILOT_KEY} from '../ui.mjs';
 test('synthetic boards are distinct and search is scoped to selected board',()=>{
  assert.equal(foundationBoards.length,2);
  assert.equal(foundationRows(foundationBoards[0]).length,2);
@@ -34,4 +34,23 @@ test('board-first demo is independent across sessions, with scoped filtering',()
  rows[0].status='Done';rows[0].updates.push('Example');
  assert.equal(filterDemoItems(b[0],'roadmap','Stuck').flatMap(g=>g.items).length,1);
  assert.equal(b[0].groups[0].items[1].updates.length,0);
+});
+
+test('local pilot persists edits without touching legacy storage and rejects stale tab writes',()=>{
+ const m=new Map([['omnidite-os-v01','legacy']]);const storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)};
+ const a=createPilotStore(storage);a.save();const b=createPilotStore(storage);
+ a.state.boards[0].groups[0].items[0].name='Saved';a.save();
+ assert.equal(createPilotStore(storage).state.boards[0].groups[0].items[0].name,'Saved');
+ b.state.boards[0].name='Stale';assert.throws(()=>b.save(),/Another tab/);
+ assert.equal(m.get('omnidite-os-v01'),'legacy');
+ assert.ok(m.has(PILOT_KEY));
+});
+test('pilot rejects cross-workspace folder and malformed typed value',()=>{
+ const m=new Map();const storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)};
+ const a=createPilotStore(storage);a.save();
+ a.state.workspaces.push({id:'other',name:'Other'});a.state.boards[0].workspaceId='other';
+ assert.throws(()=>a.save(),/Invalid pilot graph/);
+ assert.equal(createPilotStore(storage).state.boards[0].workspaceId,'workspace-demo');
+ assert.equal(validPilotValue('number',3),true);assert.equal(validPilotValue('number','3'),false);
+ assert.equal(validPilotValue('date','2026-02-30'),false);assert.equal(validPilotValue('link','javascript:alert(1)'),false);
 });
