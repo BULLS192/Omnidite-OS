@@ -1,0 +1,12 @@
+{
+  "name": "omnidite-os-v1-board-service",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "pg": "8.16.3"
+  },
+  "scripts": {
+    "start": "node board-server.mjs",
+    "test": "node --test board-server.test.mjs"
+  }
+}
