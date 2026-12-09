@@ -255,3 +255,15 @@ html[data-os-theme=dark] body.os-v1 #oskit-shell :is(.os-kpi,.os-actions button)
 html[data-os-theme=dark] body.os-v1 #oskit-shell :is(.os-description,.os-section-title p,.os-security p,.os-kpi small,.os-empty){color:var(--os-muted)}
 html[data-os-theme=dark] body.os-v1 #oskit-shell .os-kpi strong{color:var(--os-accent)}
 @media(max-width:700px){body.os-v1 .os-v1-account-controls{gap:5px}body.os-v1 .os-v1-theme-select{max-width:112px}body.os-v1 .os-v1-settings-panel{padding:15px}body.os-v1 .os-v1-connected-content .os-v1-connected-details{top:0;z-index:30}body.os-v1 .os-v1-team-member{flex-wrap:wrap}}
+
+/* Work management navigation and inline controls */
+body.os-v1 .os-v1-navigation-list{margin-top:20px}
+body.os-v1 .os-v1-navigation-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 4px;border-bottom:1px solid var(--os-line)}
+body.os-v1 .os-v1-navigation-row .os-v1-itemlink{text-align:left}
+body.os-v1 .os-v1-favorite,body.os-v1 .os-v1-icon-toggle{border:1px solid transparent;background:transparent;border-radius:5px;cursor:pointer;color:var(--os-muted);padding:4px 7px;font-size:16px;line-height:1.1}
+body.os-v1 .os-v1-favorite[aria-pressed=true]{color:#c28a16}
+body.os-v1 .os-v1-favorite:hover,body.os-v1 .os-v1-icon-toggle:hover{background:var(--os-hover);border-color:var(--os-line)}
+body.os-v1 .os-v1-inline-add{display:flex;gap:8px;align-items:center;padding:7px 12px;border:1px solid var(--os-line);border-top:0}
+body.os-v1 .os-v1-inline-add .os-v1-cell{flex:1;margin:0;max-width:none;min-width:0}
+body.os-v1 .os-v1-inline-add .os-v1-cell::placeholder{color:var(--os-muted)}
+body.os-v1 .os-v1-cloud-menu .os-v1-folder-section select{width:100%;max-width:205px;font-size:10px;background:#203e59;color:#e4edf7;border-color:#4e6580}
