@@ -169,3 +169,12 @@ body.os-v1 .os-v1-timeline-track{height:26px;background:repeating-linear-gradien
 body.os-v1 .os-v1-timeline-track span{position:absolute;top:4px;height:18px;border-radius:4px;min-width:3px}
 body.os-v1 .os-v1-calendar-group{display:flex;flex-wrap:wrap;align-items:center;gap:12px;border-bottom:1px solid #e0e6ee;padding:9px}
 body.os-v1 .os-v1-calendar-group h3{min-width:110px;font-size:14px;color:#245d87}
+
+body.os-v1 .os-v1-save-error{color:#9e2736;background:#fff0f2;padding:8px;border-radius:4px}
+body.os-v1 .os-v1-calendar-bar{display:flex;align-items:center;justify-content:flex-start;gap:9px;margin-bottom:12px}
+body.os-v1 .os-v1-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(120px,1fr));min-width:840px;border-top:1px solid #dce5ee;border-left:1px solid #dce5ee}
+body.os-v1 .os-v1-calendar-weekday{text-align:center;font-size:12px;padding:9px;background:#f7f9fc;border-right:1px solid #dce5ee;border-bottom:1px solid #dce5ee;color:#53677a}
+body.os-v1 .os-v1-calendar-group,body.os-v1 .os-v1-calendar-empty{min-height:110px;border-right:1px solid #dce5ee;border-bottom:1px solid #dce5ee;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:6px}
+body.os-v1 .os-v1-calendar-group h3{min-width:0;margin:0 0 4px;font-size:12px}
+body.os-v1 .os-v1-calendar-group .os-v1-itemlink{font-size:11px;padding:5px;border-radius:4px;font-weight:500}
+body.os-v1 .os-v1-task-card[draggable=true]{cursor:grab}
