@@ -292,3 +292,5 @@ body.os-v1 .os-v1-restore-preview{padding:12px 0}
 
 body.os-v1 .os-v1-dashboard-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:12px 0}
 body.os-v1 .os-v1-dashboard-summary{margin-top:20px}
+
+body.os-v1 .os-v1-critical{display:block;color:#dc3f61;font-weight:700;font-size:12px}body.os-v1 .os-v1-critical-bar{outline:2px solid #dc3f61;outline-offset:-2px}
