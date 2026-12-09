@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {foundationBoards,foundationRows} from '../ui.mjs';
+import {foundationBoards,foundationRows,makeBoardDemo,filterDemoItems} from '../ui.mjs';
 test('synthetic boards are distinct and search is scoped to selected board',()=>{
  assert.equal(foundationBoards.length,2);
  assert.equal(foundationRows(foundationBoards[0]).length,2);
@@ -22,4 +22,16 @@ test('foundation is additive and archive data is not shipped in the static build
  assert.match(readFileSync('oskit/boot.mjs','utf8'),/mountOS\(os\);\s*mountFoundation\(\)/);
  const worker=readFileSync('service-worker.js','utf8');
  assert.doesNotMatch(worker,/\/api\//);
+});
+
+test('board-first demo is independent across sessions, with scoped filtering',()=>{
+ const a=makeBoardDemo(),b=makeBoardDemo();
+ assert.equal(a.length,4);
+ assert.equal(a[0].groups.flatMap(g=>g.items).length,7);
+ const rows=filterDemoItems(a[0],'roadmap','Stuck').flatMap(g=>g.items);
+ assert.equal(rows.length,1);
+ assert.equal(filterDemoItems(a[1],'roadmap').flatMap(g=>g.items).length,0);
+ rows[0].status='Done';rows[0].updates.push('Example');
+ assert.equal(filterDemoItems(b[0],'roadmap','Stuck').flatMap(g=>g.items).length,1);
+ assert.equal(b[0].groups[0].items[1].updates.length,0);
 });
