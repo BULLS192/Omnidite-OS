@@ -172,7 +172,8 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await board.getByRole('heading',{name:'Pivot summary',exact:true}).waitFor();
   await board.getByLabel('Pivot group by',{exact:true}).selectOption('group');
   await board.getByLabel('Pivot numeric column',{exact:true}).selectOption({label:'Effort'});
-  await board.getByRole('columnheader',{name:'Sum',exact:true}).waitFor();
+  await board.getByText('Numeric summary: Effort',{exact:true}).waitFor();
+  await board.locator('thead th').getByText('Sum',{exact:true}).waitFor();
 
   await board.getByRole('button',{name:'Workload',exact:true}).click();await board.getByRole('heading',{name:'Workload by assignee'}).waitFor();
   await board.getByRole('heading',{name:'Capacity planning',exact:true}).waitFor();
