@@ -36,7 +36,21 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'not authorized' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM os_v1.datasets x WHERE x.workspace_id=w AND x.id=d AND x.kind='active') THEN RAISE EXCEPTION 'not authorized' USING ERRCODE='42501'; END IF;
  -- serialize all writes for the dataset, including permission checks before changes
- IF op NOT IN ('list','read') THEN PERFORM 1 FROM os_v1.datasets x WHERE x.workspace_id=w AND x.id=d FOR UPDATE; END IF;
+ IF op NOT IN ('list','read','context') THEN PERFORM 1 FROM os_v1.datasets x WHERE x.workspace_id=w AND x.id=d FOR UPDATE; END IF;
+ IF op='context' THEN
+  RETURN jsonb_build_object('workspace',(SELECT jsonb_build_object('id',x.id,'name',x.name) FROM os_v1.workspaces x WHERE x.id=w),'role',wr,'folders',CASE WHEN wr='owner' THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('id',x.id,'name',x.name,'parent_id',x.parent_id) ORDER BY x.position,x.id),'[]') FROM os_v1.folders x WHERE x.workspace_id=w AND x.dataset_id=d) ELSE '[]'::jsonb END);
+ END IF;
+ IF op IN ('create_folder','rename_folder') THEN
+  IF wr<>'owner' THEN RAISE EXCEPTION 'not authorized' USING ERRCODE='42501'; END IF;
+  IF length(btrim(coalesce(p->>'name',''))) NOT BETWEEN 1 AND 180 THEN RAISE EXCEPTION 'invalid name' USING ERRCODE='22023'; END IF;
+  IF op='create_folder' THEN
+   INSERT INTO os_v1.folders(workspace_id,dataset_id,parent_id,name) VALUES(w,d,(p->>'parent_id')::uuid,btrim(p->>'name')) RETURNING os_v1.folders.id INTO id;
+  ELSE
+   UPDATE os_v1.folders x SET name=btrim(p->>'name') WHERE x.workspace_id=w AND x.dataset_id=d AND x.id=(p->>'folder_id')::uuid RETURNING x.id INTO id;
+   IF NOT FOUND THEN RAISE EXCEPTION 'invalid folder' USING ERRCODE='22023'; END IF;
+  END IF;
+  RETURN jsonb_build_object('id',id);
+ END IF;
  IF op='list' THEN
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',x.id,'name',x.name,'folder_id',x.folder_id,'visibility',x.visibility) ORDER BY x.position,x.id),'[]') INTO result
   FROM os_v1.boards x WHERE x.workspace_id=w AND x.dataset_id=d AND coalesce(x.source_state,'')<>'deleted' AND (wr='owner' OR x.visibility='workspace' OR EXISTS(SELECT 1 FROM os_v1.board_memberships z WHERE z.workspace_id=w AND z.dataset_id=d AND z.board_id=x.id AND z.principal_id=actor));
@@ -47,6 +61,7 @@ BEGIN
   IF length(btrim(coalesce(p->>'name',''))) NOT BETWEEN 1 AND 180 THEN RAISE EXCEPTION 'invalid name' USING ERRCODE='22023'; END IF;
   INSERT INTO os_v1.boards(workspace_id,dataset_id,folder_id,name,visibility) VALUES(w,d,(p->>'folder_id')::uuid,btrim(p->>'name'),'private') RETURNING os_v1.boards.id INTO id;
   INSERT INTO os_v1.groups(workspace_id,dataset_id,board_id,name) VALUES(w,d,id,'Tasks');
+  INSERT INTO os_v1.columns(workspace_id,dataset_id,board_id,name,kind,position) VALUES(w,d,id,'Owner','person',0),(w,d,id,'Status','status',1),(w,d,id,'Priority','text',2),(w,d,id,'Start date','date',3),(w,d,id,'Due date','date',4);
   RETURN jsonb_build_object('id',id);
  END IF;
  SELECT x.visibility INTO vis FROM os_v1.boards x WHERE x.workspace_id=w AND x.dataset_id=d AND x.id=b AND coalesce(x.source_state,'')<>'deleted';
@@ -65,9 +80,22 @@ BEGIN
    'editable',editable);
  END IF;
  IF editable IS DISTINCT FROM true THEN RAISE EXCEPTION 'not authorized' USING ERRCODE='42501'; END IF;
- IF op IN ('rename_board','create_group','create_column','create_item','rename_item') AND length(btrim(coalesce(p->>'name',''))) NOT BETWEEN 1 AND 180 THEN RAISE EXCEPTION 'invalid name' USING ERRCODE='22023'; END IF;
+ IF op IN ('rename_board','create_group','rename_group','create_column','rename_column','create_item','rename_item') AND length(btrim(coalesce(p->>'name',''))) NOT BETWEEN 1 AND 180 THEN RAISE EXCEPTION 'invalid name' USING ERRCODE='22023'; END IF;
  CASE op
  WHEN 'rename_board' THEN UPDATE os_v1.boards x SET name=btrim(p->>'name') WHERE x.workspace_id=w AND x.dataset_id=d AND x.id=b;id:=b;
+ WHEN 'move_board' THEN
+  IF wr<>'owner' THEN RAISE EXCEPTION 'not authorized' USING ERRCODE='42501'; END IF;
+  UPDATE os_v1.boards x SET folder_id=(p->>'folder_id')::uuid WHERE x.workspace_id=w AND x.dataset_id=d AND x.id=b;id:=b;
+ WHEN 'soft_delete_board' THEN
+  IF wr<>'owner' THEN RAISE EXCEPTION 'not authorized' USING ERRCODE='42501'; END IF;
+  IF EXISTS(SELECT 1 FROM os_v1.items x WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND coalesce(x.source_state,'')<>'deleted') THEN RAISE EXCEPTION 'board has active items' USING ERRCODE='22023'; END IF;
+  UPDATE os_v1.boards x SET source_state='deleted' WHERE x.workspace_id=w AND x.dataset_id=d AND x.id=b;id:=b;
+ WHEN 'rename_group' THEN
+  UPDATE os_v1.groups x SET name=btrim(p->>'name') WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND x.id=(p->>'group_id')::uuid RETURNING x.id INTO id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'invalid group' USING ERRCODE='22023'; END IF;
+ WHEN 'rename_column' THEN
+  UPDATE os_v1.columns x SET name=btrim(p->>'name') WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND x.id=(p->>'column_id')::uuid RETURNING x.id INTO id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'invalid column' USING ERRCODE='22023'; END IF;
  WHEN 'create_group' THEN INSERT INTO os_v1.groups(workspace_id,dataset_id,board_id,name) VALUES(w,d,b,btrim(p->>'name')) RETURNING os_v1.groups.id INTO id;
  WHEN 'create_column' THEN
   IF coalesce(p->>'kind','') NOT IN ('text','number','date','checkbox','status','person','link') THEN RAISE EXCEPTION 'invalid type' USING ERRCODE='22023'; END IF;
@@ -75,10 +103,13 @@ BEGIN
  WHEN 'create_item' THEN
   IF p->>'parent_id' IS NOT NULL AND NOT EXISTS(SELECT 1 FROM os_v1.items x WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND x.id=(p->>'parent_id')::uuid AND coalesce(x.source_state,'')<>'deleted') THEN RAISE EXCEPTION 'invalid parent' USING ERRCODE='22023'; END IF;
   INSERT INTO os_v1.items(workspace_id,dataset_id,board_id,group_id,parent_id,name) VALUES(w,d,b,(p->>'group_id')::uuid,(p->>'parent_id')::uuid,btrim(p->>'name')) RETURNING os_v1.items.id INTO id;
- WHEN 'rename_item','set_cell','post_update','soft_delete_item' THEN
+ WHEN 'rename_item','move_item','set_cell','post_update','soft_delete_item' THEN
   item:=(p->>'item_id')::uuid;
   IF NOT EXISTS(SELECT 1 FROM os_v1.items x WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND x.id=item AND coalesce(x.source_state,'')<>'deleted') THEN RAISE EXCEPTION 'invalid item' USING ERRCODE='22023'; END IF;
   IF op='rename_item' THEN UPDATE os_v1.items x SET name=btrim(p->>'name') WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND x.id=item;id:=item;
+  ELSIF op='move_item' THEN
+   IF EXISTS(SELECT 1 FROM os_v1.items x WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND ((x.id=item AND x.parent_id IS NOT NULL) OR x.parent_id=item)) THEN RAISE EXCEPTION 'move requires item without hierarchy' USING ERRCODE='22023'; END IF;
+   UPDATE os_v1.items x SET group_id=(p->>'group_id')::uuid WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND x.id=item;id:=item;
   ELSIF op='soft_delete_item' THEN
    IF EXISTS(SELECT 1 FROM os_v1.items x WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND x.parent_id=item AND coalesce(x.source_state,'')<>'deleted') THEN RAISE EXCEPTION 'item has active subitems' USING ERRCODE='22023'; END IF;
    UPDATE os_v1.items x SET source_state='deleted' WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=b AND x.id=item;id:=item;
