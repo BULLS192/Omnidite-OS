@@ -284,3 +284,8 @@ body.os-v1 .os-v1-saved-views{padding:6px 0;border-bottom:1px solid var(--os-lin
 body.os-v1 .os-v1-chart-row{display:grid;grid-template-columns:minmax(90px,170px) minmax(80px,1fr) 45px;align-items:center;gap:12px;padding:7px 0;color:var(--os-text)}
 body.os-v1 .os-v1-chart-track{height:18px;border-radius:4px;background:var(--os-raised);border:1px solid var(--os-line);overflow:hidden}
 body.os-v1 .os-v1-chart-bar{height:100%;border-radius:3px}
+
+body.os-v1 .os-v1-date-range{display:flex;flex-wrap:wrap;gap:4px;min-width:155px}
+body.os-v1 .os-v1-date-range input{min-width:128px}
+body.os-v1 .os-v1-schedule-conflict{display:block;font-size:12px;font-weight:600;color:#d97706}
+body.os-v1 .os-v1-restore-preview{padding:12px 0}
