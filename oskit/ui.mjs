@@ -257,51 +257,113 @@ export function foundationRows(board,query=''){
  const q=String(query).trim().toLowerCase();
  return board.groups.map(g=>({name:g.name,items:g.items.filter(row=>!q||row.some(cell=>cell.toLowerCase().includes(q)))})).filter(g=>g.items.length);
 }
+
+export function makeBoardDemo(){
+ const seed=[
+ ['Portfolio execution','Strategy & Delivery',[['Current sprint',[['Define acceptance criteria','Project lead','Working on it','High','2026-12-10'],['Review roadmap dependencies','Operations','Stuck','High','2026-12-12'],['Prepare weekly review','Project lead','Done','Medium','2026-12-09'],['Validate release evidence','Engineering','Working on it','High','2026-12-14']]],['Upcoming',[['Plan next sprint','Operations','Not started','Medium','2026-12-18'],['Review resource allocation','Project lead','Not started','Medium','2026-12-20'],['Update project documentation','Engineering','Not started','Low','2026-12-22']]]]],
+ ['Product development','Strategy & Delivery',[['Discovery',[['Review user feedback','Product','Working on it','High','2026-12-11'],['Draft feature specification','Product','Not started','Medium','2026-12-16']]],['Engineering',[['Build test fixture','Engineering','Done','Medium','2026-12-09']]]]],
+ ['Sales pipeline','Commercial',[['Qualified opportunities',[['Example opportunity A','Sales','Working on it','High','2026-12-14'],['Example opportunity B','Sales','Not started','Medium','2026-12-21']]]]],
+ ['Internal operations','Operations',[['This month',[['Review operating checklist','Operations','Working on it','Medium','2026-12-15'],['Prepare monthly summary','Operations','Not started','Low','2026-12-30']]]]]
+ ];
+ let n=0;return seed.map(([name,folder,groups],i)=>({id:'demo-board-'+i,name,folder,groups:groups.map(([name,items],j)=>({id:'g'+i+'-'+j,name,items:items.map(([name,owner,status,priority,due])=>({id:'item-'+(++n),name,owner,status,priority,due,updates:[],subitems:[]}))}))}));
+}
+export function filterDemoItems(board,query='',status='All statuses'){
+ const q=String(query).trim().toLowerCase();
+ return board.groups.map(g=>({...g,items:g.items.filter(i=>(status==='All statuses'||i.status===status)&&(!q||[i.name,i.owner,i.status,i.priority,i.due].some(v=>v.toLowerCase().includes(q))))}));
+}
 export function mountFoundation(){
  const main=document.querySelector('.shell main'),sidebar=document.querySelector('.sidebar'),nav=sidebar?.querySelector('nav');
  if(!main||!nav||document.getElementById('os-v1-board'))return;
+ const make=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;};
+ const button=(text,cls,fn)=>{const b=make('button',cls,text);b.type='button';b.addEventListener('click',fn);return b;};
+ const statuses=['Not started','Working on it','Stuck','Done'],priorities=['High','Medium','Low'];
+ const boards=makeBoardDemo();let selected=boards[0],query='',status='All statuses',mode='Table',sort='Group order',current=null,counter=1000;
+ const closed=new Set();
  document.body.classList.add('os-v1');
- const make=(tag,cls,txt)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(txt)el.textContent=txt;return el;};
- const toggle=make('button','btn os-v1-toggle','Navigation');toggle.type='button';toggle.setAttribute('aria-controls','os-v1-sidebar');toggle.setAttribute('aria-expanded','true');if(window.matchMedia('(max-width:700px)').matches){document.body.classList.add('os-v1-collapsed');toggle.setAttribute('aria-expanded','false');}sidebar.id='os-v1-sidebar';
+ const toggle=button('☰','btn os-v1-toggle',()=>{const c=document.body.classList.toggle('os-v1-collapsed');toggle.setAttribute('aria-expanded',String(!c));});
+ toggle.setAttribute('aria-label','Toggle workspace navigation');toggle.setAttribute('aria-controls','os-v1-sidebar');sidebar.id='os-v1-sidebar';
+ if(window.matchMedia('(max-width:700px)').matches)document.body.classList.add('os-v1-collapsed');
+ toggle.setAttribute('aria-expanded',String(!document.body.classList.contains('os-v1-collapsed')));
  main.querySelector('.topbar')?.prepend(toggle);
- toggle.addEventListener('click',()=>{const collapsed=document.body.classList.toggle('os-v1-collapsed');toggle.setAttribute('aria-expanded',String(!collapsed));});
- const label=make('div','os-v1-navlabel','WORK MANAGEMENT · PREVIEW');nav.append(label);
- const tree=make('div','os-v1-tree');nav.append(tree);
- const boardView=make('section','view os-v1-work');boardView.id='os-v1-board';
- const archiveView=make('section','view os-v1-work');archiveView.id='os-v1-archive';
- main.append(boardView,archiveView);
- let selected=foundationBoards[0],query='';
- const selectView=(id,title)=>{window.navigate(id);document.getElementById('title').textContent=title;if(window.matchMedia('(max-width:700px)').matches){document.body.classList.add('os-v1-collapsed');toggle.setAttribute('aria-expanded','false');}};
- const heading=make('h2','','Workspaces / '+selected.name),notice=make('p','os-v1-note','Synthetic demonstration only. Live board access and editing are not connected. No private data is loaded.');
- const search=make('input','input');search.type='search';search.placeholder='Search example items';search.setAttribute('aria-label','Search example items');
- const groups=make('div','os-v1-groups');groups.setAttribute('aria-live','polite');
- boardView.append(heading,notice,search,groups);
- function renderBoard(){
-   heading.textContent='Demo workspace / '+selected.folder+' / '+selected.name;
-   groups.replaceChildren();
-   for(const g of foundationRows(selected,query)){
-     const section=make('article','os-v1-group');section.append(make('h3','',g.name));
-     const wrap=make('div','table-wrap'),table=make('table','os-v1-table'),head=make('thead'),tr=make('tr');
-     for(const h of ['Item','Owner','Status','Due date']){const th=make('th','',h);th.scope='col';tr.append(th);}
-     head.append(tr);table.append(head);const body=make('tbody');
-     for(const row of g.items){const r=make('tr');row.forEach((v,i)=>{const cell=make('td','',v);if(i===2)cell.className=v==='Working on it'?'os-v1-working':'os-v1-idle';r.append(cell);});body.append(r);}
-     table.append(body);wrap.append(table);section.append(wrap);groups.append(section);
+ function closeMobile(){if(window.matchMedia('(max-width:700px)').matches){document.body.classList.add('os-v1-collapsed');toggle.setAttribute('aria-expanded','false');}}
+ const boardView=make('section','view os-v1-work os-v1-modern');boardView.id='os-v1-board';
+ const archiveView=make('section','view os-v1-work os-v1-modern');archiveView.id='os-v1-archive';main.append(boardView,archiveView);
+ const tree=make('div','os-v1-tree');nav.prepend(tree);
+ const legacy=make('div','os-v1-navlabel','BUSINESS MANAGEMENT');tree.after(legacy);
+ const workspace=make('details','os-v1-workspace');workspace.open=true;workspace.append(make('summary','','Omnidite · Demo workspace'));tree.append(workspace);
+ const labels=make('div','os-v1-navlabel','WORK MANAGEMENT');tree.prepend(labels);
+ const folders=new Map();
+ const boardLinks=new Map();
+ function go(id,title){
+   window.navigate(id);document.getElementById('title').textContent=title;document.body.classList.toggle('os-v1-board-mode',id===boardView.id||id===archiveView.id);closeMobile();
+ }
+ function pick(b){selected=b;query='';search.value='';status='All statuses';statusSelect.value=status;current=null;go(boardView.id,b.name);render();for(const [id,link] of boardLinks)link.classList.toggle('active',id===b.id);}
+ for(const b of boards){
+   if(!folders.has(b.folder)){const f=make('details','os-v1-folder');f.open=true;f.append(make('summary','',b.folder));workspace.append(f);folders.set(b.folder,f);}
+   const link=button('▤  '+b.name,'nav os-v1-boardlink',e=>{e.stopPropagation();pick(b);});link.dataset.view=boardView.id;folders.get(b.folder).append(link);boardLinks.set(b.id,link);
+ }
+ const archive=button('▣  Archive vault','nav',e=>{e.stopPropagation();go(archiveView.id,'Archive vault');archive.classList.add('active');});archive.dataset.view=archiveView.id;tree.append(archive);
+ archiveView.append(make('div','os-v1-kicker','ARCHIVE / PRIVATE'),make('h2','','Archive vault'),make('p','os-v1-note','No private backups are connected. Browsing, verified file retrieval and selective restoration are reserved for OS-04.'));
+ nav.addEventListener('click',e=>{const v=e.target.closest('[data-view]')?.dataset.view;if(v&&v!==boardView.id&&v!==archiveView.id){document.body.classList.remove('os-v1-board-mode');closeMobile();}});
+ const header=make('header','os-v1-board-header'),crumb=make('div','os-v1-kicker'),heading=make('h2'),desc=make('p','os-v1-note','Interactive demo · Changes stay in this session and do not touch production data.');
+ header.append(crumb,heading,desc);
+ const tabs=make('div','os-v1-views');const controls=make('div','os-v1-controls');
+ const search=make('input','input os-v1-search');search.type='search';search.placeholder='Search items';search.setAttribute('aria-label','Search items');
+ const options=(values,value,label,fn)=>{const s=make('select','os-v1-select');s.setAttribute('aria-label',label);for(const v of values){const o=make('option','',v);o.value=v;s.append(o);}s.value=value;s.addEventListener('change',()=>fn(s.value));return s;};
+ const statusSelect=options(['All statuses',...statuses],status,'Filter status',v=>{status=v;render();});
+ const sortSelect=options(['Group order','Item name','Due date'],sort,'Sort items',v=>{sort=v;render();});
+ const stats=make('div','os-v1-stats'),content=make('div','os-v1-board-content'),detail=make('aside','os-v1-detail');detail.hidden=true;
+ const newTask=(g)=>{const item={id:'new-'+(++counter),name:'New item',owner:'Unassigned',status:'Not started',priority:'Medium',due:'',updates:[],subitems:[]};g.items.push(item);current=item;render();detail.querySelector('input')?.focus();};
+ controls.append(button('+ New item','os-v1-primary',()=>newTask(selected.groups[0])),button('+ Group','os-v1-secondary',()=>{const name=window.prompt('Group name');if(name?.trim()){selected.groups.push({id:'new-group-'+(++counter),name:name.trim(),items:[]});render();}}),search,statusSelect,sortSelect);
+ search.addEventListener('input',()=>{query=search.value;render();});
+ const tabButtons=new Map();
+ for(const name of ['Table','Kanban']){const b=button(name==='Table'?'▤  Main table':'▥  Kanban','os-v1-tab',()=>{mode=name;render();});tabs.append(b);tabButtons.set(name,b);}
+ boardView.append(header,tabs,controls,stats,content,detail);
+ const statusClass=v=>({'Not started':'idle','Working on it':'working','Stuck':'stuck','Done':'done'}[v]||'idle');
+ const field=(value,label,type,onchange)=>{const el=make('input','os-v1-cell');el.type=type;el.value=value;el.setAttribute('aria-label',label);el.addEventListener('change',()=>onchange(el.value));return el;};
+ function renderDetail(){
+   detail.replaceChildren();detail.hidden=!current;if(!current)return;
+   const i=current;const head=make('div','os-v1-detail-head');head.append(make('strong','','Item details'),button('×','os-v1-secondary',()=>{current=null;renderDetail();}));detail.append(head);
+   detail.append(make('label','','Item name'),field(i.name,'Item name','text',v=>{if(v.trim())i.name=v.trim();render();}));
+   detail.append(make('label','','Owner'),field(i.owner,'Item owner','text',v=>{i.owner=v.trim()||'Unassigned';render();}));
+   detail.append(make('label','','Status'),options(statuses,i.status,'Item status',v=>{i.status=v;render();}));
+   detail.append(make('label','','Due date'),field(i.due,'Item due date','date',v=>{i.due=v;render();}));
+   detail.append(make('h3','','Subitems'));
+   for(const sub of i.subitems){const line=make('label','os-v1-subitem');const check=make('input');check.type='checkbox';check.checked=sub.done;check.addEventListener('change',()=>{sub.done=check.checked;});line.append(check,make('span','',sub.name));detail.append(line);}
+   const sub=make('input','input');sub.placeholder='New subitem';sub.setAttribute('aria-label','New subitem');const add=button('Add subitem','os-v1-secondary',()=>{if(sub.value.trim()){i.subitems.push({name:sub.value.trim(),done:false});renderDetail();}});detail.append(sub,add);
+   detail.append(make('h3','','Updates'));
+   for(const u of i.updates)detail.append(make('p','os-v1-update',u));
+   const comment=make('textarea','input');comment.placeholder='Write an update';comment.setAttribute('aria-label','Write an update');detail.append(comment,button('Post update','os-v1-primary',()=>{if(comment.value.trim()){i.updates.push(comment.value.trim());renderDetail();}}));
+   detail.append(make('p','os-v1-note','Demo only · no attachments or sync'));
+ }
+ function render(){
+   heading.textContent=selected.name;crumb.textContent='WORKSPACES  /  '+selected.folder.toUpperCase();for(const [name,b] of tabButtons){b.classList.toggle('active',mode===name);b.setAttribute('aria-pressed',String(mode===name));}
+   const all=selected.groups.flatMap(g=>g.items),done=all.filter(i=>i.status==='Done').length;stats.replaceChildren(make('span','',all.length+' items'),make('span','',done+' completed'),make('span','',all.filter(i=>i.status==='Stuck').length+' blocked'));
+   const progress=make('div','os-v1-progress');const fill=make('span');fill.style.width=(all.length?done/all.length*100:0)+'%';progress.append(fill);stats.append(progress);content.replaceChildren();
+   const groups=filterDemoItems(selected,query,status);for(const g of groups){if(sort==='Item name')g.items.sort((a,b)=>a.name.localeCompare(b.name));if(sort==='Due date')g.items.sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'));}
+   if(mode==='Kanban'){
+     const kanban=make('div','os-v1-kanban');
+     for(const s of statuses){const lane=make('section','os-v1-lane');lane.append(make('h3','os-v1-'+statusClass(s),s));for(const i of groups.flatMap(g=>g.items).filter(i=>i.status===s)){const card=make('article','os-v1-task-card');card.append(button(i.name,'os-v1-itemlink',()=>{current=i;renderDetail();}),make('p','',i.owner+' · '+i.priority),make('p','',i.due||'No due date'),options(statuses,i.status,'Change status for '+i.name,v=>{i.status=v;render();}));lane.append(card);}kanban.append(lane);}content.append(kanban);
+   }else for(const g of groups){
+     const original=selected.groups.find(x=>x.id===g.id),section=make('article','os-v1-group');const groupHead=make('div','os-v1-group-head');
+     groupHead.append(button((closed.has(g.id)?'▸ ':'▾ ')+g.name,'os-v1-group-title',()=>{closed.has(g.id)?closed.delete(g.id):closed.add(g.id);render();}),make('span','os-v1-note',g.items.length+' items'));section.append(groupHead);
+     if(!closed.has(g.id)){
+       const wrap=make('div','table-wrap'),table=make('table','os-v1-table'),thead=make('thead'),hr=make('tr');
+       for(const name of ['Item','Owner','Status','Priority','Due date','Updates']){const th=make('th','',name);th.scope='col';hr.append(th);}thead.append(hr);table.append(thead);const tbody=make('tbody');
+       for(const i of g.items){const row=make('tr');const cell=(child,cls)=>{const td=make('td',cls);td.append(child);row.append(td);};
+         cell(button(i.name,'os-v1-itemlink',()=>{current=i;renderDetail();}));
+         cell(field(i.owner,'Owner for '+i.name,'text',v=>{i.owner=v.trim()||'Unassigned';render();}));
+         const s=options(statuses,i.status,'Status for '+i.name,v=>{i.status=v;render();});s.classList.add('os-v1-status','os-v1-'+statusClass(i.status));cell(s);
+         cell(options(priorities,i.priority,'Priority for '+i.name,v=>{i.priority=v;render();}));
+         cell(field(i.due,'Due date for '+i.name,'date',v=>{i.due=v;render();}));
+         cell(button('▤ '+i.updates.length,'os-v1-itemlink',()=>{current=i;renderDetail();}));
+         tbody.append(row);
+       }
+       table.append(tbody);wrap.append(table);section.append(wrap,button('+ Add item','os-v1-add',()=>newTask(original)));
+     }content.append(section);
    }
-   if(!groups.children.length)groups.append(make('p','os-v1-note','No example items match.'));
+   renderDetail();
  }
- search.addEventListener('input',()=>{query=search.value;renderBoard();});
- const workspace=make('details','os-v1-workspace');workspace.open=true;workspace.append(make('summary','','Demo workspace'));
- for(const b of foundationBoards){
-   const folder=make('details','os-v1-folder');folder.open=true;folder.append(make('summary','',b.folder));
-   const btn=make('button','nav os-v1-boardlink',b.name);btn.type='button';btn.dataset.view=boardView.id;
-   btn.addEventListener('click',e=>{e.stopPropagation();selected=b;query='';search.value='';renderBoard();selectView(boardView.id,b.name);tree.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n===btn));});folder.append(btn);workspace.append(folder);
- }
- tree.append(workspace);
- const archive=make('button','nav','Archive vault');archive.type='button';archive.dataset.view=archiveView.id;
- archive.addEventListener('click',e=>{e.stopPropagation();selectView(archiveView.id,'Archive vault');archive.classList.add('active');});tree.append(archive);
- archiveView.append(make('h2','','Archive vault'),make('p','os-v1-note','Not connected. Monday.com backups remain private and have not been imported.'),make('p','','Archive browsing and selective restoration require OS-04 acceptance.'));
- nav.addEventListener('click',e=>{if(e.target.closest('[data-view]')&&window.matchMedia('(max-width:700px)').matches){document.body.classList.add('os-v1-collapsed');toggle.setAttribute('aria-expanded','false');}});
- const mobile=main.querySelector('.os-mobile-tabs');
- if(mobile){for(const [label,id] of [['Boards',boardView.id],['Archive',archiveView.id]]){const b=make('button','',label);b.type='button';b.addEventListener('click',e=>{e.stopPropagation();selectView(id,id===boardView.id?selected.name:'Archive vault');});mobile.append(b);}}
- renderBoard();
+ const mobile=main.querySelector('.os-mobile-tabs');if(mobile){mobile.prepend(button('Boards','',e=>{e.stopPropagation();pick(selected);}));mobile.append(button('Archive','',e=>{e.stopPropagation();go(archiveView.id,'Archive vault');}));mobile.addEventListener('click',e=>{if(e.target.closest('[data-mobile-view]'))document.body.classList.remove('os-v1-board-mode');});}
+ pick(selected);
 }
