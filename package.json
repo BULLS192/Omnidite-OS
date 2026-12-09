@@ -51,5 +51,8 @@
       "createDesktopShortcut": true,
       "shortcutName": "Omnidite OS"
     }
+  },
+  "dependencies": {
+    "pg": "8.16.3"
   }
 }
