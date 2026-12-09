@@ -186,3 +186,14 @@ body.os-v1 .os-v1-connect-form .input{margin:6px 0 0;max-width:none}
 body.os-v1 .os-v1-connected-content{margin-top:18px}
 body.os-v1 .os-v1-connected-details{padding:14px;background:#f8fafc;border:1px solid #dce5ee;border-radius:8px}
 body.os-v1 .os-v1-connected-details .input{max-width:none}
+
+body.os-v1 .os-v1-connected-tree{padding:8px 12px;border:1px solid #dce5ee;border-radius:8px;margin-bottom:12px;background:#f8fafc}
+body.os-v1 .os-v1-folder-section{padding:4px 0 4px 12px;display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}
+body.os-v1 details.os-v1-folder-section{display:block;border-left:2px solid #dce5ee;margin:6px 0}
+body.os-v1 .os-v1-folder-section summary{cursor:pointer;padding:6px 0;font-size:13px;font-weight:600}
+body.os-v1 .os-v1-folder-section>button{margin:3px}
+body.os-v1 .os-v1-connected-details h4{font-size:13px;margin:16px 0 8px;color:#42556a}
+body.os-v1 .os-v1-connected-details .os-v1-update p{margin:4px 0}
+body.os-v1 .os-v1-connected-details .os-v1-update{overflow-wrap:anywhere}
+body.os-v1 .os-v1-table td:first-child input[type=checkbox]{margin-right:9px}
+body.os-v1 .os-v1-connect-label[hidden]{display:none}
