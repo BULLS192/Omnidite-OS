@@ -2,12 +2,12 @@ import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const OPS=new Set(['context','list','work_items','read','create_folder','rename_folder','create_board','rename_board','move_board','soft_delete_board','create_group','rename_group','create_column','rename_column','create_item','rename_item','move_item','set_cell','post_update','soft_delete_item','bulk_set_cell','add_dependency','remove_dependency','upload_attachment','download_attachment','set_column_position','set_group_position','set_item_position','profile_read','profile_save','directory','team_list','team_create','team_update','team_add_member','team_remove_member','team_archive']);
-const ROOT_OPS=new Set(['context','list','work_items','create_folder','rename_folder','create_board','profile_read','profile_save','directory','team_list','team_create','team_update','team_add_member','team_remove_member','team_archive']);
+const OPS=new Set(['context','list','work_items','read','create_folder','rename_folder','create_board','rename_board','move_board','soft_delete_board','create_group','rename_group','create_column','rename_column','create_item','rename_item','move_item','set_cell','post_update','soft_delete_item','bulk_set_cell','add_dependency','remove_dependency','upload_attachment','download_attachment','set_column_position','set_group_position','set_item_position','profile_read','profile_save','directory','team_list','team_create','team_update','team_add_member','team_remove_member','team_archive','navigation','record_open','set_favorite','workspace_search','move_folder']);
+const ROOT_OPS=new Set(['context','list','work_items','create_folder','rename_folder','create_board','profile_read','profile_save','directory','team_list','team_create','team_update','team_add_member','team_remove_member','team_archive','navigation','record_open','set_favorite','workspace_search','move_folder']);
 const EXACT=['workspace_id','dataset_id','board_id','operation','payload'];
 export const BOARD_PATH='/api/v1/boards';
 export const hashToken=t=>createHash('sha256').update(t).digest('hex');
-export const dbRequest=db=>async (digest,b)=>(await db.query('select os_v1.board_request_v3($1,$2,$3,$4,$5,$6::jsonb) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload)])).rows[0].result;
+export const dbRequest=db=>async (digest,b)=>(await db.query('select os_v1.board_request_v4($1,$2,$3,$4,$5,$6::jsonb) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload)])).rows[0].result;
 async function parse(req){
  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');
  let b;
