@@ -43,3 +43,10 @@ jobs:
         run: |
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/004_workspace_archive.sql
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/acceptance.sql
+      - name: Install isolated browser test runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/os-browser" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/os-browser/node_modules/.bin/playwright" install chromium
+      - name: Desktop and mobile interaction smoke test
+        run: |
+          OS_PLAYWRIGHT_MODULE="$RUNNER_TEMP/os-browser/node_modules/playwright" node v1/browser-acceptance.cjs
