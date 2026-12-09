@@ -1,0 +1,45 @@
+name: OS V1 Foundation acceptance
+on:
+  push:
+    branches: [feat/os-workspace-archive-v1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: os_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d os_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Existing and new OS Core tests
+        run: node --test oskit/tests/*.test.mjs
+      - name: Build static module graph
+        run: |
+          bash scripts/build-static.sh
+          node --input-type=module -e "await import('./out/oskit/ui.mjs'); await import('./out/i7/ui.mjs')"
+          node --check out/oskit/boot.mjs
+          node --check out/service-worker.js
+          node --check desktop/main.cjs
+          test ! -e out/v1
+      - name: Disposable PostgreSQL migration and acceptance
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/004_workspace_archive.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/acceptance.sql
