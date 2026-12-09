@@ -25,3 +25,22 @@ test('database adapter parameterizes all inputs and disabled startup fails close
  assert.equal(call[1][0],hashToken(token));assert.equal(call[1][5],'{}');assert.match(call[0],/\$6::jsonb/);
  await assert.rejects(start({}),/disabled/);
 });
+
+test('serverless adapter fails closed without dedicated TLS configuration',async()=>{
+ const {enabled,vercelBoard}=await import('./vercel-board-handler.mjs');
+ assert.equal(enabled({}),false);
+ const env={OS_V1_BOARD_ENABLED:'true',OS_V1_BOARD_DATABASE_URL:'postgresql://fixture:fixture@localhost/fixture?sslmode=verify-full'};
+ assert.equal(enabled(env),true);assert.equal(enabled({...env,OS_V1_BOARD_DATABASE_URL:env.OS_V1_BOARD_DATABASE_URL.replace('verify-full','disable')}),false);
+ const prev=process.env.OS_V1_BOARD_ENABLED;delete process.env.OS_V1_BOARD_ENABLED;
+ try{let status,body;await vercelBoard({url:'/api/v1/board-health',method:'GET'},{writeHead:s=>{status=s},end:b=>{body=JSON.parse(b)}});
+ assert.equal(status,503);assert.equal(body.configured,false);}
+ finally{if(prev!==undefined)process.env.OS_V1_BOARD_ENABLED=prev;}
+});
+test('parsed serverless request body is validated before database access',async()=>{
+ let status,result,calls=0;
+ const handler=boardHandler(async(d,b)=>{calls++;assert.equal(d,hashToken(token));assert.deepEqual(b,payload);return {ok:true}});
+ const req={method:'POST',url:BOARD_PATH,headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:payload};
+ const res={writeHead:s=>{status=s},end:b=>{result=JSON.parse(b)}};
+ await handler(req,res);assert.equal(status,200);assert.equal(calls,1);assert.deepEqual(result,{result:{ok:true}});
+ await handler({...req,body:{...payload,unexpected:'value'}},res);assert.equal(status,400);assert.equal(calls,1);
+});
