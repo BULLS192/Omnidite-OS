@@ -2,30 +2,30 @@ import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const OPS=new Set(['context','list','work_items','read','create_folder','rename_folder','create_board','rename_board','move_board','soft_delete_board','create_group','rename_group','create_column','rename_column','create_item','rename_item','move_item','set_cell','post_update','soft_delete_item']);
+const OPS=new Set(['context','list','work_items','read','create_folder','rename_folder','create_board','rename_board','move_board','soft_delete_board','create_group','rename_group','create_column','rename_column','create_item','rename_item','move_item','set_cell','post_update','soft_delete_item','bulk_set_cell','add_dependency','remove_dependency','upload_attachment','download_attachment','set_column_position','set_group_position','set_item_position']);
 const ROOT_OPS=new Set(['context','list','work_items','create_folder','rename_folder','create_board']);
 const EXACT=['workspace_id','dataset_id','board_id','operation','payload'];
 export const BOARD_PATH='/api/v1/boards';
 export const hashToken=t=>createHash('sha256').update(t).digest('hex');
-export const dbRequest=db=>async (digest,b)=>(await db.query('select os_v1.board_request($1,$2,$3,$4,$5,$6::jsonb) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload)])).rows[0].result;
+export const dbRequest=db=>async (digest,b)=>(await db.query('select os_v1.board_request_v2($1,$2,$3,$4,$5,$6::jsonb) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload)])).rows[0].result;
 async function parse(req){
  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');
  let b;
  if(req.body!==undefined){
   const raw=Buffer.isBuffer(req.body)?req.body:Buffer.from(typeof req.body==='string'?req.body:JSON.stringify(req.body),'utf8');
-  if(raw.length>40000)throw Error('Too large');b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
+  if(raw.length>360000)throw Error('Too large');b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
  }else{
-  const chunks=[];let n=0;for await(const c of req){n+=c.length;if(n>40000)throw Error('Too large');chunks.push(c);}
+  const chunks=[];let n=0;for await(const c of req){n+=c.length;if(n>360000)throw Error('Too large');chunks.push(c);}
   b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
  }
  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==EXACT.length||!EXACT.every(k=>Object.hasOwn(b,k))||!UUID.test(b.workspace_id)||!UUID.test(b.dataset_id)||!OPS.has(b.operation)||!(ROOT_OPS.has(b.operation)?b.board_id===null:UUID.test(b.board_id))||!b.payload||typeof b.payload!=='object'||Array.isArray(b.payload))throw Error('Invalid request');
  return b;
 }
-export function boardHandler(request){
+export function boardHandler(request,{scope=null}={}){
  if(typeof request!=='function')throw Error('Missing board service');
  return async(req,res)=>{
  const send=(status,v)=>{if(res.destroyed)return;res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(v));};
- if(req.url==='/api/v1/board-health'&&req.method==='GET')return send(200,{service:'omnidite-os-board-v1',configured:true});
+ if(req.url==='/api/v1/board-health'&&req.method==='GET')return send(200,{service:'omnidite-os-board-v1',configured:true,...(scope&&UUID.test(scope.workspaceId)&&UUID.test(scope.datasetId)?{workspace_id:scope.workspaceId,dataset_id:scope.datasetId}:{})});
  if(req.url!==BOARD_PATH)return send(404,{error:'Unavailable'});
  if(req.method!=='POST')return send(405,{error:'Method not allowed'});
  const m=/^Bearer ([A-Za-z0-9_-]{43,128})$/.exec(req.headers.authorization||'');
