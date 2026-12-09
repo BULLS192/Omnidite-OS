@@ -190,7 +190,7 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await board.getByLabel('Assigned team for Renamed fixture item',{exact:true}).selectOption({label:'Engineering fixture'});
   await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
   await board.getByRole('button',{name:'Workload',exact:true}).click();
-  await board.getByText('fixture-viewer',{exact:true}).waitFor();
+  await board.getByText('fixture-viewer',{exact:true}).first().waitFor();
   await board.getByRole('button',{name:'Table',exact:true}).click();
   page.once('dialog',d=>d.accept('Structure fixture'));
   await board.getByRole('button',{name:'Save as template',exact:true}).click();
