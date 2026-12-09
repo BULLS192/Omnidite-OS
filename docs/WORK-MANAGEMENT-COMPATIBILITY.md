@@ -1,0 +1,136 @@
+# Omnidite OS — Work Management compatibility programme
+Baseline: production 272359f, accepted OS-03 core board engine, Founder token login and one live private board. Audit dated 2026-12-09. This is a product backlog, not a claim of full parity. Independent UI and implementation; preserve existing OS/HQ contracts. R2, attachment expansion and historical imports paused by Founder. No paid AI/services or marketplace purchases.
+
+## Evidence and scope
+Reference: monday AI work platform (work management), including documented Pro/Enterprise controls as design references; CRM/service/dev and third-party marketplace/AI products separately scoped, not assumed available on the current subscription. Public help center and release/plan differences; exact account menu/rollout and integrations still need direct read-only inspection. Sources:
+- [Workspace navigation](https://support.monday.com/hc/en-us/articles/360010785460-Getting-started-with-workspaces)
+- [Workspace settings](https://support.monday.com/hc/en-us/articles/28869384701586-Workspace-settings-and-customization)
+- [Board basics](https://support.monday.com/hc/en-us/articles/115005317249-The-basics-of-a-board)
+- [Column types](https://support.monday.com/hc/en-us/articles/115005310285-Available-column-types-on-monday-com)
+- [Column controls](https://support.monday.com/hc/en-us/articles/115005466609-The-basics-of-columns)
+- [Views](https://support.monday.com/hc/en-us/articles/360001267945-The-board-views)
+- [Profile](https://support.monday.com/hc/en-us/articles/360000278879-How-to-customize-your-profile)
+- [Teams](https://support.monday.com/hc/en-us/articles/115005884405-All-about-teams)
+- [Account administration](https://support.monday.com/hc/en-us/articles/115005321509-The-Administration-section-on-monday-com)
+- [Permission hierarchy](https://support.monday.com/hc/en-us/articles/360019222479-Permissions-on-monday-com)
+- [Account permissions](https://support.monday.com/hc/en-us/articles/360003457320-Account-permissions)
+- [Dashboards](https://support.monday.com/hc/en-us/articles/360002187819-The-Dashboards)
+- [My Work](https://support.monday.com/hc/en-us/articles/360019300579-My-Work)
+- [Search](https://support.monday.com/hc/en-us/articles/115005334069-Search-Everything)
+- [Archive and restore](https://support.monday.com/hc/en-us/articles/115005314609-How-to-archive-and-restore-data)
+- [Plan differences](https://support.monday.com/hc/en-us/articles/115005320209-Available-plan-types-on-monday-AI-work-platform)
+
+Legend: Core = working basic equivalent; Partial = limited implementation, not parity; Gap = not implemented; Hold = deliberately deferred. Each row needs independent UX, data, API, authorization, keyboard/mobile, migration and regression acceptance; no placeholder button labelled operational.
+
+## OS-03.1: shell, navigation and organization
+| Reference capability | Baseline | Acceptance backlog |
+|---|---|---|
+| Account home, recents, favorites, quick switch | Gap | Recent/favorite resources per authenticated principal, home/dashboard settings, global search, accessible shortcuts |
+| Main workspace, workspace picker, browse/pin/search | Partial | Real membership-aware multi-workspace directory, open/closed, default workspace, sorting/filtering |
+| Folder/subfolder, rename/move/duplicate/reorder | Partial | Unified real sidebar, bounded hierarchy, drag/drop plus keyboard alternative, folder privacy inherited correctly |
+| Board/doc/dashboard/form/workflow assets | Partial | Unified typed assets, create from blank/template, icons, description, overlay/deep link, independent permissions |
+| Workspace landing, members/owners, content management | Gap | Overview, join/request/invite, asset counts, role-aware cleanup |
+| Theme, accessibility and responsive behavior | Gap | Light/dark/system, readable cells, keyboard focus, consistent menus and contrast |
+| Local pilot and legacy business modules | Partial | Explicit separate local sandbox and existing business links, never silently mix data |
+
+## OS-03.2: board mechanics
+| Reference capability | Baseline | Acceptance backlog |
+|---|---|---|
+| Main/private/shareable boards | Partial | Board visibility chooser, explicit membership and guest policy, no access escalation |
+| Board name, description, type, owner, subscription, notifications | Partial | Editable metadata, ownership transfer, subscribers and mute settings |
+| Board menu | Partial | Duplicate structure/items/updates separately, move, archive/restore, recycle bin, export, import, save template, activity, permissions |
+| Groups | Partial | Create/rename/color/collapse/reorder/move/duplicate, totals, archive/restore with children |
+| Items | Partial | Inline add/rename/edit, selection, drag, multi-row actions, duplicate/move/archive/restore, item detail |
+| Subitems and multiple levels | Partial | Expand/collapse, separate configured subitem columns, hierarchy moves, rollups, independent validation |
+| Column actions | Partial | Searchable center, edit config, descriptions, width, pin, hide, reorder, duplicate, convert type with validation, sort, summary, templates, restrict edit/view |
+| Filters and grouping | Partial | Quick filters, person/status/date, AND/OR predicates, sort stack, group-by, saved view-specific options, no security from filters |
+| Updates/activity | Partial | Rich text safely rendered, mentions, replies, reactions, pin/edit, activity history, item audit; file bytes hold |
+| Batch edits | Partial | Atomic set values/move/duplicate/archive; undo and explicit conflict handling |
+| Import/export | Hold | Local validated exports and mapping later; do not ingest historical data now |
+
+## Column center inventory
+Each type has storage schema, typed validation, editor/display, blank semantics, sorting/filtering, copy/export and permission criteria. Existing types have limited config. Keep unknown source type raw on later import; never silently convert.
+| Column | Baseline | Design |
+|---|---|---|
+| Item name | Core | Required primary text, keyboard editing, item link |
+| Status | Partial | Configurable ordered labels/colors, empty and completed states |
+| People | Partial | Stable member/team IDs, single/multi, search and avatars; not free text |
+| Workdoc | Gap | Typed private doc reference, doc permissions |
+| Numbers | Partial | precision, unit, currency, aggregate and validation |
+| Timeline | Partial | Start/end range, milestone, date math; existing separate date fields |
+| Date | Partial | Date/time and timezone-aware behavior |
+| Text and long text | Partial | Plain and multiline variants, safe display |
+| Connect boards | Gap | Scoped item relation, cardinality, cross-board and workspace policy |
+| Mirror | Gap | Read-only derived values, ACL intersection and missing target handling |
+| Checkbox | Core | Boolean with null/unchecked semantics |
+| Link | Partial | Valid http(s), label, safe navigation |
+| World clock | Gap | IANA zone and localized display |
+| Item ID | Gap | Stable computed identity, display format |
+| Phone | Gap | Locale validation, optional country code |
+| Location | Gap | Address/coordinates, map view; no paid geocoding by default |
+| Files | Hold | R2 later; bounded existing attachments unchanged |
+| Tags | Gap | Workspace tag catalog and multi-select |
+| Vote | Gap | Per-user votes and aggregation |
+| Rating | Gap | bounded integer scale |
+| Creation log | Gap | immutable server creator/time |
+| Last updated | Gap | server audit metadata |
+| Auto-number | Gap | stable numbering with defined reordering behavior |
+| Progress tracking | Gap | derived completion from configured statuses |
+| Button | Gap | approved bounded action, no arbitrary execution |
+| Dropdown | Gap | ordered single/multi labels |
+| Week | Gap | ISO or configured week range |
+| Formula | Gap | sandboxed expression grammar, no eval, dependency/cycle guards |
+| Country | Gap | ISO country codes |
+| Color picker | Gap | validated color |
+| Time tracking | Gap | timer/manual sessions, ownership and aggregation |
+| Hour | Gap | validated local time |
+| Email | Gap | validated address, mailto; sending requires separate authority |
+| Dependencies | Partial | typed relation and cycle guard; scheduling later |
+| Date + Status | Gap | composite display/config of existing fields |
+| Timeline + Status | Gap | composite display/config |
+| Timeline + Numeric | Gap | composite display/config |
+| Managed columns/templates | Gap | versioned schema reuse and safe upgrades |
+| AI translate, summarize, label, prompt, sentiment, extract file/info, doc generation, improve/write, summarize updates, prioritize, assign people | Hold | explicitly opt-in local HQ capability later; no cloud AI credits |
+| Marketplace columns | Hold | third-party inventory and independent integration approval |
+
+## OS-03.3: views and reporting (storage integration held)
+| View | Baseline | Acceptance backlog |
+|---|---|---|
+| Main Table | Partial | Full grid, configurable columns, groups, totals, virtualization |
+| Additional Table | Gap | Persist independent config |
+| Blank | Gap | Blank view composition |
+| Kanban | Partial | group/status column choice, card fields, swimlanes, drag |
+| Timeline | Partial | range mapping, scale, group/colors, milestones |
+| Gantt | Gap | schedule bars, dependency lines, critical path, zoom and safe rescheduling |
+| Files gallery | Hold | R2 integration later |
+| Map | Gap | location grouping, coordinates and privacy |
+| Workload | Gap | assigned identity, capacity/schedules/effort |
+| Chart | Gap | chart config and aggregation |
+| Calendar | Partial | monthly/day/week, date/range mapping, timezone |
+| Form | Gap | field mapping, validation, private intake, spam prevention |
+| Cards | Gap | configurable card grid |
+| Pivot | Gap | group/aggregate, subtotal, filter |
+| Dashboard board view | Gap | saved widget layout, same source authorization |
+| Doc view | Gap | secure embedded workdoc |
+| View options | Gap | add/rename/duplicate/delete, pin/default/order/lock, per-view settings, hide main table (not access control) |
+| My Work | Partial | cross-board assigned tasks based on real identity, grouping and filters |
+| Dashboard widgets | Gap | number, chart, battery/progress, table, timeline, Gantt, calendar, workload, time tracking, text, list and further widget-by-widget audit |
+| App marketplace views | Hold | no fake app support |
+
+## OS-03.4: people, teams, profile and admin
+| Feature | Baseline | Acceptance backlog |
+|---|---|---|
+| Profile and avatar | Gap | user-owned display name, title, initials/photo, theme, timezone, language/region, workweek, notifications |
+| User directory | Gap | existing member roster, search, active/invited/suspended state, admin role changes with last-owner guard |
+| Teams | Gap | named teams, descriptions, image, team membership/owner, subteams, team assignment and mentions; metadata does not grant board access |
+| Administration | Gap | general settings, directory, departments, ownership, permissions, work schedules, customization and security |
+| Account/Workspace/Board/Column/Dashboard/Doc permission layers | Partial | enforce intersection server-side, role matrix, restricted read/edit, audit denied access |
+| Authentication | Partial | current scoped token works; future normal login, expiry, revocation, sessions, invited users, account recovery, MFA/OIDC where supported |
+| Security / audit | Partial | tamper-resistant events, no credential logging, session controls, domain policy; no unsupported compliance claims |
+| Account export, retention, archive/recycle bin | Hold/Gap | authorized recovery and retention, no hard deletes without policy |
+| Notifications/inbox | Gap | activity feed, assignment/mention notifications, preferences, read state |
+| Work schedules and departments | Gap | real membership, timezone, holidays/time off, workload mapping |
+| Billing/marketplace/AI | Hold | not replicate commercial licensing or claim enterprise certification |
+
+## OS-03.5 release gates
+Each slice has source references, demonstrable API and UI acceptance, database isolation, viewer/editor/owner negative tests, keyboard/mobile, production rollback and preserved existing records. Theme/profile, navigation, teams, columns and views are separate gates. No full Monday replacement declaration until tested agreed scope. Do not activate R2 or import backups until Founder revisits storage.
