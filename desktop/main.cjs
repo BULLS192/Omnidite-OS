@@ -16,7 +16,8 @@ const allowed=new Set([
   'index.html','app.js','seed.js','styles.css',
   'oskit/core.mjs','oskit/ui.mjs','oskit/ui.css','oskit/access.css',
   'oskit/boot.mjs','oskit/profiles/omnidite.mjs',
-  'manifest.webmanifest','assets/os-icon.svg'
+  'manifest.webmanifest','assets/os-icon.svg',
+  'i6/activity.mjs','i7/contract.mjs','i7/ui.mjs'
 ]);
 const mime={
   '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
