@@ -401,8 +401,35 @@ export async function readArchiveBoardRows(entry){
  for(const update of updates)if(update.item_id!=null&&!ids.has(String(update.item_id)))exceptions.missing_update_item++;
  return {items,updates,exceptions};
 }
-export function mountLocalArchive(view,make,button){
- view.append(make('div','os-v1-kicker','ARCHIVE / LOCAL ONLY'),make('h2','','Archive vault'),make('p','os-v1-note','Open the consolidated Monday.com backup folder to browse captured board structures and historical records locally. No files are uploaded or imported into the database. This is a read-only reference reader, not a restore.'));
+
+export function buildArchiveReference(entry,loaded){
+ const meta=entry.metadata,source=String(entry.id);
+ if(!/^[0-9]{1,40}$/.test(source)||!Array.isArray(meta.groups)||!Array.isArray(meta.columns)||!Array.isArray(loaded.items))throw Error('Invalid archive snapshot');
+ const clean=(value,max)=>{const s=String(value??'').trim();if(!s||s.length>max||s.includes('\u0000'))throw Error('A source name or identifier exceeds the restore limit');return s;};
+ if(meta.groups.length<1||meta.groups.length>60||meta.columns.length>60||loaded.items.length>200)throw Error('This reference copy supports up to 60 groups, 60 columns and 200 items. The original archive remains readable.');
+ const groups=meta.groups.map(g=>({id:clean(g.id,100),name:clean(g.title||g.id,180)})),columns=meta.columns.map(z=>({id:clean(z.id,100),name:clean(z.title||z.id,180)}));
+ const gset=new Set(groups.map(g=>g.id)),cset=new Set(columns.map(z=>z.id));
+ if(gset.size!==groups.length||cset.size!==columns.length)throw Error('Duplicate source group or column IDs');
+ const byId=new Map(),ordered=[],visiting=new Set(),visited=new Set();let count=0;
+ for(const row of loaded.items){const id=clean(row.id,100);if(byId.has(id))throw Error('Duplicate source item ID');byId.set(id,row);}
+ function visit(id){
+  if(visited.has(id))return;if(visiting.has(id))throw Error('Source hierarchy contains a cycle');
+  const row=byId.get(id);if(!row)throw Error('Source parent item is missing');visiting.add(id);
+  const group=clean(row.group?.id,100),parent=row.parent_item?.id==null?null:clean(row.parent_item.id,100);
+  if(!gset.has(group))throw Error('Source group missing');
+  if(parent!==null){visit(parent);if(String(byId.get(parent).group?.id)!==group)throw Error('Source parent belongs to another group');}
+  const cells=Object.create(null);
+  for(const cell of row.column_values){const key=clean(cell.id,100);if(!cset.has(key)||Object.hasOwn(cells,key))throw Error('Unmapped or duplicate source cell');const val=cell.text??cell.value??'';const text=typeof val==='string'?val:JSON.stringify(val);if(typeof text!=='string'||text.length>4000||text.includes('\u0000'))throw Error('Source cell exceeds the reference-copy limit');cells[key]=text;if(++count>2000)throw Error('Source snapshot exceeds 2,000 reference cells');}
+  ordered.push({id,name:clean(row.name,180),group,parent,cells});visiting.delete(id);visited.add(id);
+ }
+ for(const id of byId.keys())visit(id);
+ const payload={confirmation:'private_reference_copy',source_board_id:source,name:clean(meta.name,160),groups,columns,items:ordered};
+ if(new TextEncoder().encode(JSON.stringify(payload)).length>220000)throw Error('Selected reference copy exceeds the 220 KB client payload limit');
+ return {payload,summary:{groups:groups.length,columns:columns.length,items:ordered.length,cells:count,updates_excluded:loaded.updates.length,views_excluded:Array.isArray(meta.views)?meta.views.length:0}};
+}
+
+export function mountLocalArchive(view,make,button,cloud=()=>null){
+ view.append(make('div','os-v1-kicker','ARCHIVE / LOCAL ONLY'),make('h2','','Archive vault'),make('p','os-v1-note','Open the consolidated Monday.com backup folder to browse captured board structures and historical records locally. No files are uploaded or imported into the database. The archive remains read-only. An owner may explicitly create a bounded private reference copy of a selected board.'));
  const picker=make('input','input');picker.type='file';picker.multiple=true;picker.setAttribute('webkitdirectory','');picker.setAttribute('aria-label','Select local Monday backup folder');const notice=make('p','os-v1-note');notice.setAttribute('role','status');
  const panel=make('div','os-v1-local-archive');let generation=0,rows=[],selected=null,loaded=null,query='',state='all',page=0,itemQuery='',itemPage=0,audit=null,scanRejected=0,auditing=false;
  const clear=()=>{generation++;audit=null;scanRejected=0;auditing=false;rows=[];selected=null;loaded=null;query='';state='all';page=0;itemQuery='';itemPage=0;picker.value='';panel.replaceChildren();notice.textContent='Local archive cleared from this page.';};
@@ -425,6 +452,20 @@ export function mountLocalArchive(view,make,button){
   const problems=Object.values(loaded.exceptions).reduce((a,b)=>a+b,0);
   detail.append(make('p','os-v1-note',problems?problems+' unresolved group, parent or update references. Raw source records retained.':'No missing group, parent or update references detected in this board.'));
   if(meta.description)detail.append(make('p','',String(meta.description).slice(0,4000)));
+  const restoreBox=make('section','os-v1-settings-panel');restoreBox.append(make('h3','','Selective reference restoration'),make('p','os-v1-note','Create a separate private board in your active workspace. This copies groups, items, parent relationships and column display text only. Updates, attachments, original permissions, view settings and automations remain in the local backup. No copy is made until you explicitly confirm.'));
+  restoreBox.append(button('Review reference copy','os-v1-secondary',()=>{
+   restoreBox.querySelector('.os-v1-restore-preview')?.remove();
+   const preview=make('div','os-v1-restore-preview'),status=make('p','os-v1-note');preview.append(status);restoreBox.append(preview);
+   let plan;try{plan=buildArchiveReference(selected,loaded);}catch(err){status.textContent=err.message;return;}
+   status.textContent=plan.summary.groups+' groups · '+plan.summary.columns+' text columns · '+plan.summary.items+' items · '+plan.summary.cells+' cells. Excluded: '+plan.summary.updates_excluded+' updates, '+plan.summary.views_excluded+' view definitions, files and configuration.';
+   const send=button('Create private reference copy','os-v1-primary',async()=>{
+    const connector=cloud();if(!connector?.canRestore()){status.textContent='Connect as workspace owner first, then return to the Archive Vault.';return;}
+    if(!window.confirm('Upload only the reviewed board structure and display values to the active Omnidite workspace as a new private reference copy? The original archive is unchanged.'))return;
+    send.disabled=true;status.textContent='Creating private reference copy…';
+    try{const result=await connector.restoreReference(plan.payload);status.textContent=result.reused?'This exact reference copy already exists.':'Private reference copy created. Original archive unchanged.';preview.append(button('Open recovered board','os-v1-secondary',()=>connector.openBoard(result.id)));}catch(err){status.textContent=err.message;send.disabled=false;}
+   });preview.append(send);
+  }));detail.append(restoreBox);
+
   detail.append(make('h3','','Captured columns'),make('p','os-v1-note',meta.columns.map(col=>String(col.title||col.id)+' ('+String(col.type||'unknown')+')').join(' · ')));
   detail.append(make('h3','','Captured views'),make('p','os-v1-note',Array.isArray(meta.views)?meta.views.map(v=>String(v.name||v.id)+' ('+String(v.type||'unknown')+')').join(' · '):'No view definitions'));
   const searchItems=make('input','input');searchItems.type='search';searchItems.value=itemQuery;searchItems.placeholder='Search items in this snapshot';searchItems.setAttribute('aria-label','Search local archive items');searchItems.addEventListener('change',()=>{itemQuery=searchItems.value.trim();itemPage=0;draw();});detail.append(searchItems);
@@ -498,7 +539,7 @@ export function mountFoundation(){
  function newFolder(workspaceId,parentId){const name=ask('Folder name');if(!name)return;state.folders.push({id:uid(),workspaceId,parentId,name});drawTree();persist();}
  function newBoard(workspaceId,folderId){const name=ask('Board name');if(!name)return;const b={id:uid(),workspaceId,folderId,name,folder:'',groups:[makeGroup('Tasks')],columns:[]};boards.push(b);drawTree();pick(b);}
  const archive=button('▣  Archive vault','nav',e=>{e.stopPropagation();go(archiveView.id,'Archive vault');archive.classList.add('active');});archive.dataset.view=archiveView.id;tree.append(archive);
- mountLocalArchive(archiveView,make,button);
+ let cloudRestore=null;mountLocalArchive(archiveView,make,button,()=>cloudRestore);
  nav.addEventListener('click',e=>{const v=e.target.closest('[data-view]')?.dataset.view;if(v&&v!==boardView.id&&v!==archiveView.id){document.body.classList.remove('os-v1-board-mode');closeMobile();}});
  const header=make('header','os-v1-board-header'),crumb=make('div','os-v1-kicker'),heading=make('h2'),desc=make('p','os-v1-note','Local pilot · Saved on this device only. Do not enter confidential records. No cloud sync.');
  header.append(crumb,heading,desc);
@@ -596,7 +637,7 @@ export function mountFoundation(){
  const mobile=main.querySelector('.os-mobile-tabs');if(mobile){mobile.prepend(button('Boards','',e=>{e.stopPropagation();pick(selected);}));mobile.append(button('Archive','',e=>{e.stopPropagation();go(archiveView.id,'Archive vault');}));mobile.addEventListener('click',e=>{if(e.target.closest('[data-mobile-view]'))document.body.classList.remove('os-v1-board-mode');});}
  drawTree();pick(selected);
  const appearance=mountAppearance(main,make,button);
- mountConnectedBoards({main,nav,tree,go,make,button,appearance,pilotWorkspace:workspace});
+ cloudRestore=mountConnectedBoards({main,nav,tree,go,make,button,appearance,pilotWorkspace:workspace});
 }
 
 // OS-03 connected path. A scoped token is held only in the current document, never in
@@ -944,4 +985,8 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  async function initialize(){try{const h=await boardHealth();if(h.workspace_id&&h.dataset_id){workspace.value=h.workspace_id;dataset.value=h.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}go(view.id,'Connected boards');}catch{/* Keep pilot available if backend is not enabled. */}}
  initialize();
  form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;run(async e=>{const info=await boardHealth();if(info.workspace_id&&info.dataset_id){workspace.value=info.workspace_id;dataset.value=info.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim(),token:credential.value});const context=await candidate('context'),rows=await candidate('list'),p=await candidate('profile_read'),n=await candidate('navigation');if(e!==epoch)return;credential.value='';api=candidate;ctx={...context,boards:rows};form.hidden=true;setProfile(p);navData=n;enterCloud();if(rows.length)await load(n.recent[0]?.id||rows[0].id,e,true);else draw();});});
+ return {canRestore:()=>!!api&&ctx?.role==='owner'&&!busy,openBoard,async restoreReference(payload){
+  if(!api||ctx?.role!=='owner'||busy)throw Error('Workspace owner connection required');const e=epoch;busy=true;appearance.setBusy(true);
+  try{const result=await api('restore_reference',null,payload);if(e!==epoch)throw Error('Connection changed; reconnect and check the workspace before retrying.');await refresh(e);return result;}finally{busy=false;appearance.setBusy(false);}
+ }};
 }
