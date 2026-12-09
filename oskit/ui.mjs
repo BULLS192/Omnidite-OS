@@ -320,6 +320,42 @@ export function createPilotStore(storage){
   storage.setItem(PILOT_KEY,next);previous=next;
  }};
 }
+export const APPEARANCE_KEY='omnidite-os-appearance-v1';
+export function normalizeTheme(v){return ['light','dark','system'].includes(v)?v:'system';}
+export function mountAppearance(main,make,button){
+ let preference='system';try{preference=normalizeTheme(localStorage.getItem(APPEARANCE_KEY));}catch{}
+ const media=matchMedia('(prefers-color-scheme: dark)');
+ const holder=make('div','os-v1-account-controls');
+ const theme=make('select','os-v1-theme-select');theme.setAttribute('aria-label','Appearance theme');
+ for(const [v,label] of [['system','System theme'],['light','Light mode'],['dark','Dark mode']]){const o=make('option','',label);o.value=v;theme.append(o);}
+ const profile=button('Profile','os-v1-account-avatar',()=>onProfile?.());profile.setAttribute('aria-label','Open my profile');profile.hidden=true;
+ holder.append(theme,profile);main.querySelector('.topbar')?.append(holder);
+ let onTheme=null,onProfile=null;
+ function apply(value){preference=normalizeTheme(value);theme.value=preference;document.documentElement.dataset.osTheme=preference==='system'?(media.matches?'dark':'light'):preference;document.documentElement.style.colorScheme=document.documentElement.dataset.osTheme;try{localStorage.setItem(APPEARANCE_KEY,preference);}catch{}}
+ theme.addEventListener('change',()=>{apply(theme.value);onTheme?.(preference);});
+ media.addEventListener?.('change',()=>{if(preference==='system')apply('system');});
+ apply(preference);
+ return {get value(){return preference;},apply,setCallbacks({theme,profile}={}){onTheme=theme||null;onProfile=profile||null;},setProfile(data){profile.replaceChildren();profile.hidden=!data;if(!data)return;profile.append(makeProfileAvatar(data,make));profile.title=data.display_name;},setBusy(busy){theme.disabled=busy;profile.disabled=busy;}};
+}
+function makeProfileAvatar(data,make){
+ const avatar=make('span','os-v1-avatar');
+ const photo=data?.avatar_jpeg;
+ if(typeof photo==='string'&&photo.length<=21848&&/^[A-Za-z0-9+/]+={0,2}$/.test(photo)){
+  const img=make('img');img.src='data:image/jpeg;base64,'+photo;img.alt='Profile photo';avatar.append(img);
+ }else{avatar.textContent=String(data?.display_name||'User').trim().split(/\s+/).slice(0,2).map(x=>x[0]?.toUpperCase()).join('')||'U';}
+ return avatar;
+}
+async function compressProfilePhoto(file){
+ if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024)throw Error('Choose a JPEG, PNG or WebP image under 5 MB.');
+ const bitmap=await createImageBitmap(file);
+ try{
+  if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>25000000)throw Error('Image dimensions exceed the profile limit.');
+  const canvas=document.createElement('canvas');canvas.width=128;canvas.height=128;
+  const ctx=canvas.getContext('2d',{alpha:false});const side=Math.min(bitmap.width,bitmap.height);ctx.fillStyle='#ffffff';ctx.fillRect(0,0,128,128);ctx.drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,128,128);
+  for(const q of [.86,.72,.6,.45,.3]){const data=canvas.toDataURL('image/jpeg',q).split(',')[1];if(data&&data.length<=21844)return data;}
+  throw Error('Could not fit image within the profile photo limit.');
+ }finally{bitmap.close();}
+}
 export function mountFoundation(){
  const main=document.querySelector('.shell main'),sidebar=document.querySelector('.sidebar'),nav=sidebar?.querySelector('nav');
  if(!main||!nav||document.getElementById('os-v1-board'))return;
@@ -467,7 +503,8 @@ export function mountFoundation(){
  }
  const mobile=main.querySelector('.os-mobile-tabs');if(mobile){mobile.prepend(button('Boards','',e=>{e.stopPropagation();pick(selected);}));mobile.append(button('Archive','',e=>{e.stopPropagation();go(archiveView.id,'Archive vault');}));mobile.addEventListener('click',e=>{if(e.target.closest('[data-mobile-view]'))document.body.classList.remove('os-v1-board-mode');});}
  drawTree();pick(selected);
- mountConnectedBoards({main,nav,tree,go,make,button});
+ const appearance=mountAppearance(main,make,button);
+ mountConnectedBoards({main,nav,tree,go,make,button,appearance,pilotWorkspace:workspace});
 }
 
 // OS-03 connected path. A scoped token is held only in the current document, never in
@@ -495,7 +532,7 @@ export function createBoardClient({workspaceId,datasetId,token,request=fetch}){
   const data=await res.json().catch(()=>null);if(!data||!Object.hasOwn(data,'result'))throw Error('Invalid workspace response. Refresh and retry.');return data.result;
  };
 }
-export function mountConnectedBoards({main,nav,tree,go,make,button}){
+export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pilotWorkspace}){
  const view=make('section','view os-v1-work os-v1-modern');view.id='os-v1-connected';main.append(view);
  const header=make('header','os-v1-board-header');header.append(make('div','os-v1-kicker','CONNECTED WORK MANAGEMENT'),make('h2','','Connected boards'),make('p','os-v1-note','Sign in to your cloud workspace with your access token. Local pilot records are kept separate.'));
  const form=make('form','os-v1-connect-form');
@@ -505,36 +542,94 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
  const notice=make('p','os-v1-note');notice.setAttribute('role','status');
  const body=make('div','os-v1-connected-content');view.append(header,form,notice,body);
  let api=null,ctx=null,active=null,snapshot=null,busy=false,epoch=0,mode='Table',query='',filter='',sort='Position',month=new Date().toISOString().slice(0,7);let drag=null,workRows=[],workMore=false;const chosen=new Set();
- const link=button('◈  Connected boards','nav',e=>{e.stopPropagation();go(view.id,'Connected boards');});link.dataset.view=view.id;tree.append(link);
+ let panelMode='boards',profile=null,teams=[],directory=null;
+ const cloudMenu=make('div','os-v1-cloud-menu');cloudMenu.hidden=true;
+ const localSandbox=make('details','os-v1-local-sandbox');localSandbox.hidden=true;localSandbox.append(make('summary','','Local sandbox · not synced'));
+ const link=button('◈  Connected boards','nav',e=>{e.stopPropagation();panelMode='boards';go(view.id,'Connected boards');if(ctx)draw();});link.dataset.view=view.id;tree.append(link,cloudMenu,localSandbox);
+ const openPanel=(mode)=>{go(view.id,mode==='profile'?'My profile':mode==='teams'?'Teams':mode==='admin'?'Administration':'Connected boards');if(!api)return;run(async e=>{
+   if(mode==='profile'){const p=await api('profile_read');if(e!==epoch)return;profile=p;}
+   if(mode==='teams'){const rows=await api('team_list');const members=ctx.role==='owner'?await api('directory'):null;if(e!==epoch)return;teams=rows;directory=members;}
+   if(mode==='admin'){if(ctx.role!=='owner')return;const members=await api('directory');if(e!==epoch)return;directory=members;}
+   panelMode=mode;draw();
+ });};
+ function profilePayload(p,theme){return {display_name:p.display_name,job_title:p.job_title||'',theme:theme||p.theme||'system',avatar_jpeg:p.avatar_jpeg||null};}
+ function setProfile(p){profile=p;if(p.saved)appearance.apply(p.theme);appearance.setProfile(p);}
+ function enterCloud(){pilotWorkspace.hidden=false;localSandbox.hidden=false;localSandbox.append(pilotWorkspace);cloudMenu.hidden=false;header.hidden=true;
+   appearance.setCallbacks({profile:()=>openPanel('profile'),theme:theme=>{if(!api||!profile)return;run(async e=>{await api('profile_save',null,profilePayload(profile,theme));if(e!==epoch)return;setProfile(await api('profile_read'));if(panelMode==='profile')draw();});}});
+ }
+ function leaveCloud(){localSandbox.before(pilotWorkspace);localSandbox.hidden=true;cloudMenu.hidden=true;cloudMenu.replaceChildren();header.hidden=false;appearance.setCallbacks();appearance.setProfile(null);profile=null;teams=[];directory=null;panelMode='boards';}
+ const closedFolders=new Set();
  const ask=(label,initial='')=>window.prompt(label,initial)?.trim()||null;
- function reset(){workRows=[];workMore=false;chosen.clear();mode='Table';query='';filter='';epoch++;api=null;ctx=null;active=null;snapshot=null;body.replaceChildren();form.hidden=false;credential.value='';notice.textContent='Disconnected.';}
- async function run(fn){if(busy)return;const e=epoch;busy=true;notice.textContent='Working…';try{await fn(e);if(e===epoch)notice.textContent='Connected · database-backed records';}catch(err){if(e===epoch)notice.textContent=err.message;}finally{busy=false;}}
+ function reset(){leaveCloud();workRows=[];workMore=false;chosen.clear();mode='Table';query='';filter='';epoch++;api=null;ctx=null;active=null;snapshot=null;body.replaceChildren();form.hidden=false;credential.value='';notice.textContent='Disconnected.';}
+ async function run(fn){if(busy)return;const e=epoch;busy=true;appearance.setBusy(true);notice.textContent='Working…';try{await fn(e);if(e===epoch)notice.textContent='Connected · database-backed records';}catch(err){if(e===epoch)notice.textContent=err.message;}finally{busy=false;appearance.setBusy(false);}}
  async function loadWork(e,append=false){const after=append?workRows.at(-1):null;const page=await api('work_items',null,after?{after_board:after.board_id,after_item:after.id}:{});if(e!==epoch)return;workRows=append?[...workRows,...page.items]:page.items;workMore=page.has_more===true;mode='My Work';draw();}
  async function load(id,e){const s=await api('read',id);if(e!==epoch)return;if(active!==id){chosen.clear();query='';filter='';}active=id;snapshot=s;draw();}
  async function refresh(e){const rows=await api('list');if(e!==epoch)return;ctx.boards=rows;if(active&&!rows.some(x=>x.id===active)){active=null;snapshot=null;}if(active)await load(active,e);else draw();if(mode==='My Work')await loadWork(e);}
  function mutate(op,payload={},id=active){return run(async e=>{await api(op,id,payload);if(e===epoch)await refresh(e);});}
+ function renderProfile(){
+  const panel=make('section','os-v1-settings-panel');panel.append(make('h2','','My profile'),make('p','os-v1-note','Your workspace profile is private to your authenticated identity. Display name and title are visible in the authorized member directory.'));
+  const avatarRow=make('div','os-v1-profile-photo'),photoPreview=make('div');let photo=profile?.avatar_jpeg||null;let reading=false;
+  const updatePhoto=()=>{photoPreview.replaceChildren(makeProfileAvatar({...profile,avatar_jpeg:photo},make));};updatePhoto();avatarRow.append(photoPreview);
+  const photoInput=make('input','input');photoInput.type='file';photoInput.accept='image/jpeg,image/png,image/webp';photoInput.setAttribute('aria-label','Profile picture');
+  const imageNotice=make('span','os-v1-note','JPEG, PNG or WebP · resized locally to 128 × 128.');
+  photoInput.addEventListener('change',async()=>{if(reading)return;reading=true;try{photo=await compressProfilePhoto(photoInput.files?.[0]);updatePhoto();imageNotice.textContent='Photo ready. Save profile to keep it.';}catch(err){imageNotice.textContent=err.message;}finally{reading=false;photoInput.value='';}});
+  avatarRow.append(photoInput,button('Remove picture','os-v1-secondary',()=>{photo=null;updatePhoto();}));panel.append(avatarRow,imageNotice);
+  const profileForm=make('form','os-v1-settings-form');
+  function field(label,value,max){const wrap=make('label','',label),input=make('input','input');input.value=value;input.maxLength=max;input.setAttribute('aria-label',label);wrap.append(input);profileForm.append(wrap);return input;}
+  const name=field('Display name',profile?.display_name||'',100),title=field('Job title',profile?.job_title||'',120);name.required=true;
+  const label=make('label','','Theme preference');const theme=make('select','os-v1-select');theme.setAttribute('aria-label','Profile theme');
+  for(const [v,n] of [['system','Follow system'],['light','Light'],['dark','Dark']]){const o=make('option','',n);o.value=v;theme.append(o);}theme.value=appearance.value;label.append(theme);profileForm.append(label);
+  const save=make('button','os-v1-primary','Save profile');save.type='submit';profileForm.append(save);
+  profileForm.addEventListener('submit',ev=>{ev.preventDefault();if(reading||!name.value.trim())return;const payload={display_name:name.value.trim(),job_title:title.value.trim(),theme:theme.value,avatar_jpeg:photo};
+   run(async e=>{await api('profile_save',null,payload);const p=await api('profile_read');if(e!==epoch)return;setProfile(p);draw();});
+  });panel.append(profileForm);body.append(panel);
+ }
+ function teamMutation(op,p){run(async e=>{await api(op,null,p);const result=await api('team_list');if(e!==epoch)return;teams=result;draw();});}
+ function renderTeams(){
+  const panel=make('section','os-v1-settings-panel');panel.append(make('h2','','Teams'),make('p','os-v1-note',ctx.role==='owner'?'Manage existing workspace members in organizational teams. Team membership does not grant additional data access.':'Teams you belong to.'));
+  if(ctx.role==='owner')panel.append(button('+ New team','os-v1-primary',()=>{const name=ask('Team name');if(!name)return;const description=window.prompt('Team description','');if(description!==null)teamMutation('team_create',{name,description});}));
+  if(!teams.length)panel.append(make('p','os-v1-note','No teams yet.'));
+  for(const team of teams){
+   const card=make('article','os-v1-team-card');const header=make('div','os-v1-controls');header.append(make('h3','',team.name),make('span','os-v1-note',team.members.length+' members'));card.append(header,make('p','',team.description||'No description'));
+   for(const member of team.members){const row=make('div','os-v1-team-member');row.append(makeProfileAvatar(member,make),make('span','',member.display_name));
+    if(ctx.role==='owner')row.append(button('Remove '+member.display_name,'os-v1-secondary',()=>{if(window.confirm('Remove this person from the team? Their workspace role remains unchanged.'))teamMutation('team_remove_member',{team_id:team.id,principal_id:member.principal_id});}));card.append(row);}
+   if(ctx.role==='owner'){
+    const available=(directory?.members||[]).filter(m=>!team.members.some(x=>x.principal_id===m.principal_id));const select=make('select','os-v1-select');select.setAttribute('aria-label','Add member to '+team.name);const empty=make('option','','Choose existing member');empty.value='';select.append(empty);for(const m of available){const o=make('option','',m.display_name+' · '+m.role);o.value=m.principal_id;select.append(o);}
+    const tools=make('div','os-v1-controls');tools.append(select,button('Add member','os-v1-primary',()=>{if(select.value)teamMutation('team_add_member',{team_id:team.id,principal_id:select.value});}),button('Edit team','os-v1-secondary',()=>{const name=ask('Team name',team.name);if(!name)return;const description=window.prompt('Team description',team.description);if(description!==null)teamMutation('team_update',{team_id:team.id,name,description});}),button('Archive team','os-v1-secondary',()=>{if(window.confirm('Archive this team? Membership and access roles are preserved.'))teamMutation('team_archive',{team_id:team.id});}));card.append(tools);
+   }panel.append(card);
+  }body.append(panel);
+ }
+ function renderAdmin(){
+  if(ctx.role!=='owner')return;
+  const panel=make('section','os-v1-settings-panel');panel.append(make('h2','','Administration'),make('p','os-v1-note','Workspace administration · owner access'),make('h3','','Member directory'),make('p','os-v1-note',(directory?.total||0)+' existing members. Invitations, role changes, permanent login and advanced permissions are a separate security milestone.'));
+  const wrap=make('div','table-wrap');const table=make('table','os-v1-table');const th=make('thead'),tr=make('tr');for(const n of ['Name','Job title','Workspace role'])tr.append(make('th','',n));th.append(tr);table.append(th);const tb=make('tbody');for(const m of directory?.members||[]){const row=make('tr');row.append(make('td','',m.display_name),make('td','',m.job_title||'—'),make('td','',m.role));tb.append(row);}table.append(tb);wrap.append(table);panel.append(wrap,button('Manage teams','os-v1-primary',()=>openPanel('teams')));body.append(panel);
+ }
  function draw(){
-  body.replaceChildren();if(!ctx)return;
+  body.replaceChildren();if(!ctx)return;cloudMenu.replaceChildren();
   const top=make('div','os-v1-controls');top.append(make('strong','',ctx.workspace.name+' · '+ctx.role),button('Disconnect','os-v1-secondary',reset));
-  if(ctx.role==='owner'){
-   top.append(button('+ Folder','os-v1-secondary',()=>{const name=ask('Folder name');if(name)run(async e=>{await api('create_folder',null,{name});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}),button('+ Board','os-v1-primary',()=>{const name=ask('Board name');if(name)run(async e=>{const v=await api('create_board',null,{name});active=v.id;await refresh(e);});}));
+  if(ctx.role==='owner'&&panelMode==='boards'){
+   top.append(button('+ Folder','os-v1-secondary',()=>{const name=ask('Folder name');if(name)run(async e=>{await api('create_folder',null,{name});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}),button('+ Board','os-v1-primary',()=>{const name=ask('Board name');if(name)run(async e=>{const v=await api('create_board',null,{name});active=v.id;panelMode='boards';await refresh(e);});}));
   }body.append(top);
   const chooser=make('div','os-v1-connected-tree');const root=make('div','os-v1-folder-section');chooser.append(root);
+  cloudMenu.append(make('div','os-v1-navlabel',ctx.workspace.name+' WORKSPACE'));
+  cloudMenu.append(button('My profile','nav',e=>{e.stopPropagation();openPanel('profile');}),button('Teams','nav',e=>{e.stopPropagation();openPanel('teams');}));
+  if(ctx.role==='owner')cloudMenu.append(button('Administration','nav',e=>{e.stopPropagation();openPanel('admin');}));
   function branch(parent,container,seen=new Set()){
-   for(const b of (ctx.boards||[]).filter(b=>(b.folder_id||null)===parent||parent===null&&!ctx.folders?.some(f=>f.id===b.folder_id))){const bLink=button('▤ '+b.name,active===b.id?'os-v1-primary':'os-v1-secondary',()=>run(async e=>{mode='Table';await load(b.id,e);}));container.append(bLink);}
+   for(const b of (ctx.boards||[]).filter(b=>(b.folder_id||null)===parent||parent===null&&!ctx.folders?.some(f=>f.id===b.folder_id))){const bLink=button('▤ '+b.name,'nav os-v1-cloud-board'+(active===b.id&&panelMode==='boards'?' active':''),e=>{e.stopPropagation();panelMode='boards';go(view.id,b.name);run(async epoch=>{mode='Table';await load(b.id,epoch);});});container.append(bLink);}
    for(const f of (ctx.folders||[]).filter(f=>(f.parent_id||null)===parent&&!seen.has(f.id))){
-    const group=make('details','os-v1-folder-section');group.open=true;group.append(make('summary','',f.name));
+    const group=make('details','os-v1-folder-section');group.open=!closedFolders.has(f.id);group.addEventListener('toggle',()=>{if(group.open)closedFolders.delete(f.id);else closedFolders.add(f.id);});group.append(make('summary','',f.name));
     if(ctx.role==='owner'){
      const actions=make('div','os-v1-controls');
-     actions.append(button('+ Subfolder','os-v1-secondary',()=>{const name=ask('Folder name');if(name)run(async e=>{await api('create_folder',null,{name,parent_id:f.id});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}),button('+ Board here','os-v1-secondary',()=>{const name=ask('Board name');if(name)run(async e=>{const v=await api('create_board',null,{name,folder_id:f.id});active=v.id;mode='Table';await refresh(e);});}),button('Rename folder','os-v1-secondary',()=>{const name=ask('Folder name',f.name);if(name)run(async e=>{await api('rename_folder',null,{folder_id:f.id,name});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}));
+     actions.append(button('+ Subfolder','os-v1-secondary',()=>{const name=ask('Folder name');if(name)run(async e=>{await api('create_folder',null,{name,parent_id:f.id});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}),button('+ Board here','os-v1-secondary',()=>{const name=ask('Board name');if(name)run(async e=>{const v=await api('create_board',null,{name,folder_id:f.id});active=v.id;panelMode='boards';mode='Table';await refresh(e);});}),button('Rename folder','os-v1-secondary',()=>{const name=ask('Folder name',f.name);if(name)run(async e=>{await api('rename_folder',null,{folder_id:f.id,name});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}));
      group.append(actions);
     }
     branch(f.id,group,new Set([...seen,f.id]));container.append(group);
    }
   }
-  branch(null,root);body.append(chooser);
-  if(!snapshot||!active){body.append(make('p','os-v1-note',ctx.boards?.length?'Select an accessible board.':'No boards yet. Create your first board to begin.'));return;}
-  const s=snapshot,edit=s.editable===true;const actions=make('div','os-v1-controls');actions.append(make('h2','',s.board.name));
+  branch(null,root);cloudMenu.append(chooser);
+  if(panelMode==='profile'){renderProfile();return;}if(panelMode==='teams'){renderTeams();return;}if(panelMode==='admin'){renderAdmin();return;}
+  if(!snapshot||!active){body.append(make('h2','','Your workspace'),make('p','os-v1-note',ctx.boards?.length?'Select a board in the workspace sidebar.':'No boards yet. Create your first board to begin.'));return;}
+  const s=snapshot,edit=s.editable===true;const actions=make('div','os-v1-controls os-v1-board-title');actions.append(make('h2','',s.board.name));
   if(edit){
     actions.append(button('Rename board','os-v1-secondary',()=>{const name=ask('Board name',s.board.name);if(name)mutate('rename_board',{name});}),button('+ Group','os-v1-secondary',()=>{const name=ask('Group name');if(name)mutate('create_group',{name});}),button('+ Column','os-v1-secondary',()=>{const name=ask('Column name');if(!name)return;const kind=ask('Type: '+COLUMN_TYPES.join(', '),'text');if(COLUMN_TYPES.includes(kind))mutate('create_column',{name,kind});}));
     if(ctx.role==='owner'){const folder=make('select','os-v1-select');folder.setAttribute('aria-label','Move board to folder');for(const f of [{id:'',name:'No folder'},...(ctx.folders||[])]){const o=make('option','',f.name);o.value=f.id;folder.append(o);}folder.value=s.board.folder_id||'';folder.addEventListener('change',()=>mutate('move_board',{folder_id:folder.value||null}));actions.append(folder);}
@@ -658,5 +753,5 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
  }
  async function initialize(){try{const h=await boardHealth();if(h.workspace_id&&h.dataset_id){workspace.value=h.workspace_id;dataset.value=h.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}go(view.id,'Connected boards');}catch{/* Keep pilot available if backend is not enabled. */}}
  initialize();
- form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;run(async e=>{const info=await boardHealth();if(info.workspace_id&&info.dataset_id){workspace.value=info.workspace_id;dataset.value=info.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim(),token:credential.value});const context=await candidate('context'),rows=await candidate('list');if(e!==epoch)return;credential.value='';api=candidate;ctx={...context,boards:rows};form.hidden=true;draw();});});
+ form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;run(async e=>{const info=await boardHealth();if(info.workspace_id&&info.dataset_id){workspace.value=info.workspace_id;dataset.value=info.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim(),token:credential.value});const context=await candidate('context'),rows=await candidate('list'),p=await candidate('profile_read');if(e!==epoch)return;credential.value='';api=candidate;ctx={...context,boards:rows};form.hidden=true;setProfile(p);enterCloud();if(rows.length)await load(rows[0].id,e);else draw();});});
 }
