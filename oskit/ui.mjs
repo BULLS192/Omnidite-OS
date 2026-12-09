@@ -483,7 +483,7 @@ export function createBoardClient({workspaceId,datasetId,token,request=fetch}){
 }
 export function mountConnectedBoards({main,nav,tree,go,make,button}){
  const view=make('section','view os-v1-work os-v1-modern');view.id='os-v1-connected';main.append(view);
- const header=make('header','os-v1-board-header');header.append(make('div','os-v1-kicker','CONNECTED WORK MANAGEMENT'),make('h2','','Connected boards'),make('p','os-v1-note','Requires an authorized workspace service and scoped token. Pilot data is never transferred. The connected service must be configured before use.'));
+ const header=make('header','os-v1-board-header');header.append(make('div','os-v1-kicker','CONNECTED WORK MANAGEMENT'),make('h2','','Connected boards'),make('p','os-v1-note','Sign in to your cloud workspace with your access token. Local pilot records are kept separate.'));
  const form=make('form','os-v1-connect-form');
  const input=(label,type)=>{const wrap=make('label','os-v1-connect-label',label),el=make('input','input');el.type=type;el.required=true;el.autocomplete='off';el.setAttribute('aria-label',label);wrap.append(el);form.append(wrap);return el;};
  const workspace=input('Workspace ID','text'),dataset=input('Active dataset ID','text'),credential=input('Scoped access token','password');
@@ -505,8 +505,21 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
   if(ctx.role==='owner'){
    top.append(button('+ Folder','os-v1-secondary',()=>{const name=ask('Folder name');if(name)run(async e=>{await api('create_folder',null,{name});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}),button('+ Board','os-v1-primary',()=>{const name=ask('Board name');if(name)run(async e=>{const v=await api('create_board',null,{name});active=v.id;await refresh(e);});}));
   }body.append(top);
-  const chooser=make('div','os-v1-controls');for(const b of ctx.boards||[]){const name=(ctx.folders?.find(f=>f.id===b.folder_id)?.name||'')+' / '+b.name;chooser.append(button(name,active===b.id?'os-v1-primary':'os-v1-secondary',()=>run(e=>load(b.id,e))));}body.append(chooser);
-  if(!snapshot||!active){body.append(make('p','os-v1-note','Select an accessible board.'));return;}
+  const chooser=make('div','os-v1-connected-tree');const root=make('div','os-v1-folder-section');chooser.append(root);
+  function branch(parent,container,seen=new Set()){
+   for(const b of (ctx.boards||[]).filter(b=>(b.folder_id||null)===parent||parent===null&&!ctx.folders?.some(f=>f.id===b.folder_id))){const bLink=button('▤ '+b.name,active===b.id?'os-v1-primary':'os-v1-secondary',()=>run(async e=>{mode='Table';await load(b.id,e);}));container.append(bLink);}
+   for(const f of (ctx.folders||[]).filter(f=>(f.parent_id||null)===parent&&!seen.has(f.id))){
+    const group=make('details','os-v1-folder-section');group.open=true;group.append(make('summary','',f.name));
+    if(ctx.role==='owner'){
+     const actions=make('div','os-v1-controls');
+     actions.append(button('+ Subfolder','os-v1-secondary',()=>{const name=ask('Folder name');if(name)run(async e=>{await api('create_folder',null,{name,parent_id:f.id});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}),button('+ Board here','os-v1-secondary',()=>{const name=ask('Board name');if(name)run(async e=>{const v=await api('create_board',null,{name,folder_id:f.id});active=v.id;mode='Table';await refresh(e);});}),button('Rename folder','os-v1-secondary',()=>{const name=ask('Folder name',f.name);if(name)run(async e=>{await api('rename_folder',null,{folder_id:f.id,name});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}));
+     group.append(actions);
+    }
+    branch(f.id,group,new Set([...seen,f.id]));container.append(group);
+   }
+  }
+  branch(null,root);body.append(chooser);
+  if(!snapshot||!active){body.append(make('p','os-v1-note',ctx.boards?.length?'Select an accessible board.':'No boards yet. Create your first board to begin.'));return;}
   const s=snapshot,edit=s.editable===true;const actions=make('div','os-v1-controls');actions.append(make('h2','',s.board.name));
   if(edit){
     actions.append(button('Rename board','os-v1-secondary',()=>{const name=ask('Board name',s.board.name);if(name)mutate('rename_board',{name});}),button('+ Group','os-v1-secondary',()=>{const name=ask('Group name');if(name)mutate('create_group',{name});}),button('+ Column','os-v1-secondary',()=>{const name=ask('Column name');if(!name)return;const kind=ask('Type: '+COLUMN_TYPES.join(', '),'text');if(COLUMN_TYPES.includes(kind))mutate('create_column',{name,kind});}));
@@ -530,13 +543,37 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
   toolbar.append(select('Connected status filter',[['','All statuses'],...statuses.map(v=>[v,v])],filter,v=>{filter=v;chosen.clear();draw();}),select('Connected sort',['Position','Name','Due date'].map(v=>[v,v]),sort,v=>{sort=v;draw();}));
   toolbar.append(make('span','os-v1-note',visible.length+' of '+s.items.length+' items'));body.append(toolbar);
   const stats=make('div','os-v1-stats');for(const t of [s.items.length+' items',s.items.filter(i=>stateOf(i)==='Done').length+' completed',s.items.filter(i=>stateOf(i)==='Stuck').length+' blocked'])stats.append(make('span','',t));body.append(stats);
+  if(edit&&mode==='Table'&&statusCol){
+   const bulk=make('div','os-v1-controls');const count=make('span','os-v1-note',chosen.size+' selected');
+   bulk.append(count,button('Select visible','os-v1-secondary',()=>{for(const i of visible.slice(0,100))chosen.add(i.id);draw();}),button('Clear selection','os-v1-secondary',()=>{chosen.clear();draw();}));
+   const apply=select('Bulk status',[['','Set selected status…'],...statuses.map(v=>[v,v])],'',v=>{if(!v)return;if(!chosen.size){notice.textContent='Select items first';return;}if(chosen.size>100){notice.textContent='Select at most 100 items';return;}const item_ids=[...chosen];mutate('bulk_set_cell',{item_ids,column_id:statusCol.id,value:v});});
+   bulk.append(apply);body.append(bulk);
+  }
   const boardArea=make('div','os-v1-board-content');body.append(boardArea);
   const statusCss=v=>({'Not started':'idle','Working on it':'working','Stuck':'stuck','Done':'done'}[v]||'idle');
 
   function itemDetails(i){
    const section=make('section','os-v1-connected-details');section.append(make('h3','',i.name));
-   for(const u of s.updates.filter(x=>x.item_id===i.id))section.append(make('p','os-v1-update',u.source_author+': '+u.body));
-   for(const a of s.attachments.filter(x=>x.item_id===i.id))section.append(make('p','os-v1-note',a.filename+' · '+a.state+' (metadata only)'));
+   const updates=s.updates.filter(x=>x.item_id===i.id);
+   function thread(parent,level=0){for(const u of updates.filter(x=>(x.parent_id||null)===parent)){
+    const entry=make('div','os-v1-update');entry.style.marginLeft=Math.min(level,5)*16+'px';entry.append(make('p','',u.source_author+': '+u.body));
+    if(edit)entry.append(button('Reply','os-v1-secondary',()=>{const reply=ask('Reply to update');if(reply)mutate('post_update',{item_id:i.id,parent_id:u.id,body:reply});}));
+    section.append(entry);if(level<15)thread(u.id,level+1);
+   }}thread(null);
+   section.append(make('h4','','Attachments'));
+   for(const a of s.attachments.filter(x=>x.item_id===i.id)){
+    const line=make('div','os-v1-controls');line.append(make('span','',a.filename+' · '+(a.bytes??0)+' bytes'));
+    if(a.state==='available')line.append(button('Download '+a.filename,'os-v1-secondary',()=>run(async e=>{
+     const result=await api('download_attachment',active,{attachment_id:a.id});if(e!==epoch)return;
+     const bytes=Uint8Array.from(atob(result.base64),v=>v.charCodeAt(0));const hash=await crypto.subtle.digest('SHA-256',bytes);const hex=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+     if(hex!==result.sha256||bytes.length!==Number(result.bytes))throw Error('File integrity check failed');
+     const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));const a=document.createElement('a');a.href=url;a.download=result.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    })));section.append(line);
+   }
+   if(edit){const file=make('input','input');file.type='file';file.setAttribute('aria-label','Upload attachment');section.append(file,make('p','os-v1-note','Maximum 256 KiB per active attachment; 10 MiB per active dataset.'),button('Upload file','os-v1-secondary',()=>{const f=file.files?.[0];if(!f||f.size<1||f.size>262144){notice.textContent='Choose a file between 1 byte and 256 KiB';return;}run(async e=>{const bytes=new Uint8Array(await f.arrayBuffer());let raw='';for(let n=0;n<bytes.length;n+=8192)raw+=String.fromCharCode(...bytes.subarray(n,n+8192));await api('upload_attachment',active,{item_id:i.id,filename:f.name,base64:btoa(raw)});if(e===epoch){await refresh(e);for(const target of body.querySelectorAll('[data-connected-item]'))if(target.dataset.connectedItem===i.id){target.click();break;}}});}));}
+   section.append(make('h4','','Dependencies'));
+   for(const d of (s.dependencies||[]).filter(d=>d.item_id===i.id)){const pred=s.items.find(x=>x.id===d.predecessor_id);const line=make('div','os-v1-controls');line.append(make('span','','Depends on: '+(pred?.name||'Unavailable')));if(edit)line.append(button('Remove dependency','os-v1-secondary',()=>mutate('remove_dependency',{item_id:i.id,predecessor_id:d.predecessor_id})));section.append(line);}
+   if(edit){const available=s.items.filter(x=>x.id!==i.id&&!(s.dependencies||[]).some(d=>d.item_id===i.id&&d.predecessor_id===x.id));section.append(select('Add predecessor',[['','Choose predecessor…'],...available.map(x=>[x.id,x.name])],'',v=>{if(v)mutate('add_dependency',{item_id:i.id,predecessor_id:v});}));}
    if(edit){const comment=make('textarea','input');comment.setAttribute('aria-label','Connected update');section.append(comment,button('Post update','os-v1-primary',()=>{if(comment.value.trim())mutate('post_update',{item_id:i.id,body:comment.value.trim()});}),button('+ Subitem','os-v1-secondary',()=>{const name=ask('Subitem name');if(name)mutate('create_item',{name,group_id:i.group_id,parent_id:i.id});}),button('Rename item','os-v1-secondary',()=>{const name=ask('Item name',i.name);if(name)mutate('rename_item',{item_id:i.id,name});}),button('Remove item','os-v1-secondary',()=>{if(window.confirm('Soft-delete this active item?'))mutate('soft_delete_item',{item_id:i.id});}));}
    section.prepend(button('Close details','os-v1-secondary',()=>section.remove()));if(edit&&!i.parent_id&&!s.items.some(x=>x.parent_id===i.id))section.append(select('Move connected item',s.groups.map(g=>[g.id,g.name]),i.group_id,v=>mutate('move_item',{item_id:i.id,group_id:v})));body.querySelector('.os-v1-connected-details')?.remove();body.append(section);section.scrollIntoView({block:'nearest'});
   }
@@ -556,7 +593,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
     for(let n=1;n<=last;n++){const date=month+'-'+String(n).padStart(2,'0'),cell=make('section','os-v1-calendar-group');cell.append(make('h3','',String(n)));for(const i of dated.filter(i=>val(i,dueCol)===date))cell.append(button(i.name,'os-v1-itemlink os-v1-'+statusCss(stateOf(i)),()=>itemDetails(i)));grid.append(cell);}schedule.append(grid);
    }else if(dated.length){
     const day=86400000,range=dated.map(i=>{const due=Date.parse(val(i,dueCol)),start=validPilotValue('date',val(i,startCol))&&val(i,startCol)?Date.parse(val(i,startCol)):due;return {i,start:Math.min(start,due),due};});const min=Math.min(...range.map(r=>r.start)),max=Math.max(min+day*6,...range.map(r=>r.due)),span=max-min+day;schedule.append(make('p','os-v1-note',new Date(min).toISOString().slice(0,10)+' — '+new Date(max).toISOString().slice(0,10)));
-    for(const r of range){const row=make('div','os-v1-timeline-row'),track=make('div','os-v1-timeline-track'),bar=make('span','os-v1-'+statusCss(stateOf(r.i)));bar.style.left=100*(r.start-min)/span+'%';bar.style.width=100*(r.due-r.start+day)/span+'%';bar.title=val(r.i,dueCol);track.append(bar);row.append(button(r.i.name,'os-v1-itemlink',()=>itemDetails(r.i)),track);schedule.append(row);}
+    for(const r of range){const row=make('div','os-v1-timeline-row'),track=make('div','os-v1-timeline-track'),bar=make('span','os-v1-'+statusCss(stateOf(r.i)));bar.style.left=100*(r.start-min)/span+'%';bar.style.width=100*(r.due-r.start+day)/span+'%';bar.title=val(r.i,dueCol);track.append(bar);const title=make('div');title.append(button(r.i.name,'os-v1-itemlink',()=>itemDetails(r.i)));const deps=(s.dependencies||[]).filter(d=>d.item_id===r.i.id);if(deps.length){const labels=deps.map(d=>s.items.find(i=>i.id===d.predecessor_id)?.name||'Unavailable');title.append(make('span','os-v1-note','After: '+labels.join(', ')));}row.append(title,track);schedule.append(row);}
    }else schedule.append(make('p','os-v1-note','No dated tasks'));
    schedule.append(make('p','os-v1-note',(visible.length-dated.length)+' undated items'));boardArea.append(schedule);return;
   }
@@ -592,10 +629,10 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
   }
   for(const g of s.groups){
    const section=make('article','os-v1-group'),head=make('div','os-v1-group-head');head.append(make('h3','',g.name));if(edit)head.append(button('+ Item','os-v1-secondary',()=>{const name=ask('Item name');if(name)mutate('create_item',{name,group_id:g.id});}),button('Rename group','os-v1-secondary',()=>{const name=ask('Group name',g.name);if(name)mutate('rename_group',{group_id:g.id,name});}));section.append(head);
-   const wrap=make('div','table-wrap'),table=make('table','os-v1-table'),thead=make('thead'),tr=make('tr');tr.append(make('th','','Item'));for(const c of s.columns){const th=make('th','',c.name);if(edit)th.append(button('⋯','os-v1-secondary',()=>{const name=ask('Column name',c.name);if(name)mutate('rename_column',{column_id:c.id,name});}));tr.append(th);}thead.append(tr);table.append(thead);
+   const wrap=make('div','table-wrap'),table=make('table','os-v1-table'),thead=make('thead'),tr=make('tr');tr.append(make('th','','Item'));for(const c of s.columns){const th=make('th','',c.name);if(edit)th.append(button('⋯','os-v1-secondary',()=>{const action=ask('Column action: rename or position','rename');if(action==='rename'){const name=ask('Column name',c.name);if(name)mutate('rename_column',{column_id:c.id,name});}else if(action==='position'){const value=ask('Column position (0–1000000)',String(c.position??0));if(value!==null&&/^\d+$/.test(value))mutate('set_column_position',{column_id:c.id,position:Number(value)});}}));tr.append(th);}thead.append(tr);table.append(thead);
    const tbody=make('tbody'),groupItems=s.items.filter(i=>i.group_id===g.id&&visibleIds.has(i.id)).sort(order);
    function rows(parent,level){for(const i of groupItems.filter(x=>(x.parent_id||null)===parent)){
-    const row=make('tr'),first=make('td');const name=button((level?'↳ '.repeat(Math.min(level,4)):'')+i.name,'os-v1-itemlink',()=>itemDetails(i));name.dataset.connectedItem=i.id;first.append(name);row.append(first);
+    const row=make('tr'),first=make('td');if(edit){const check=make('input');check.type='checkbox';check.checked=chosen.has(i.id);check.setAttribute('aria-label','Select '+i.name);check.addEventListener('change',()=>{if(check.checked){if(chosen.size>=100){check.checked=false;notice.textContent='Select at most 100 items';return;}chosen.add(i.id);}else chosen.delete(i.id);draw();});first.append(check);}const name=button((level?'↳ '.repeat(Math.min(level,4)):'')+i.name,'os-v1-itemlink',()=>itemDetails(i));name.dataset.connectedItem=i.id;first.append(name);row.append(first);
     for(const c of s.columns){const v=values.get(i.id+':'+c.id)??null,td=make('td');if(!edit){td.textContent=v===null?'—':String(v);}else{
      let field;
      if(c.kind==='status'){field=make('select','os-v1-select');for(const val of ['','Not started','Working on it','Stuck','Done']){const o=make('option','',val);o.value=val;field.append(o);}field.value=v??'';}
@@ -605,5 +642,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
    }}rows(null,0);table.append(tbody);wrap.append(table);section.append(wrap);boardArea.append(section);
   }
  }
+ async function initialize(){try{const res=await fetch('/api/v1/board-health',{cache:'no-store',credentials:'omit',redirect:'error'});if(!res.ok)return;const h=await res.json();if(h.service!=='omnidite-os-board-v1'||h.configured!==true)return;if(h.workspace_id&&h.dataset_id){workspace.value=h.workspace_id;dataset.value=h.dataset_id;workspace.parentElement.hidden=true;dataset.parentElement.hidden=true;}go(view.id,'Connected boards');}catch{/* Keep pilot available if backend is not enabled. */}}
+ initialize();
  form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;run(async e=>{const health=await fetch('/api/v1/board-health',{cache:'no-store',credentials:'omit',redirect:'error'});if(!health.ok)throw Error('Connected service is not configured; no token sent');const info=await health.json();if(info.service!=='omnidite-os-board-v1'||info.configured!==true)throw Error('Connected service is not configured; no token sent');const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim(),token:credential.value});credential.value='';const context=await candidate('context'),rows=await candidate('list');if(e!==epoch)return;api=candidate;ctx={...context,boards:rows};form.hidden=true;draw();});});
 }
