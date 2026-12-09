@@ -267,3 +267,14 @@ body.os-v1 .os-v1-inline-add{display:flex;gap:8px;align-items:center;padding:7px
 body.os-v1 .os-v1-inline-add .os-v1-cell{flex:1;margin:0;max-width:none;min-width:0}
 body.os-v1 .os-v1-inline-add .os-v1-cell::placeholder{color:var(--os-muted)}
 body.os-v1 .os-v1-cloud-menu .os-v1-folder-section select{width:100%;max-width:205px;font-size:10px;background:#203e59;color:#e4edf7;border-color:#4e6580}
+
+/* OS-03 board refinement and OS-04 local archive viewer. */
+body.os-v1 .os-v1-config-panel{margin:12px 0;padding:16px;max-width:640px}
+body.os-v1 .os-v1-config-panel h3{margin:0 0 12px}
+body.os-v1 .os-v1-board-description{font-size:13px;color:var(--os-muted);white-space:pre-wrap;overflow-wrap:anywhere}
+body.os-v1 .os-v1-group-head .os-v1-group-color{width:28px;height:26px;margin:0;padding:0;border:1px solid var(--os-line);background:var(--os-surface);cursor:pointer}
+body.os-v1 .os-v1-icon-toggle:disabled{opacity:.4;cursor:default}
+body.os-v1 .os-v1-archive-list{max-width:1000px}
+body.os-v1 .os-v1-archive-detail{max-width:none}
+body.os-v1 .os-v1-archive-detail td{max-width:420px;white-space:pre-wrap;overflow-wrap:anywhere}
+body.os-v1 .os-v1-archive-updates .os-v1-update{white-space:pre-wrap;overflow-wrap:anywhere}
