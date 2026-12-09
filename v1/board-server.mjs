@@ -10,8 +10,14 @@ export const hashToken=t=>createHash('sha256').update(t).digest('hex');
 export const dbRequest=db=>async (digest,b)=>(await db.query('select os_v1.board_request($1,$2,$3,$4,$5,$6::jsonb) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload)])).rows[0].result;
 async function parse(req){
  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');
- const chunks=[];let n=0;for await(const c of req){n+=c.length;if(n>40000)throw Error('Too large');chunks.push(c);}
- const b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+ let b;
+ if(req.body!==undefined){
+  const raw=Buffer.isBuffer(req.body)?req.body:Buffer.from(typeof req.body==='string'?req.body:JSON.stringify(req.body),'utf8');
+  if(raw.length>40000)throw Error('Too large');b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
+ }else{
+  const chunks=[];let n=0;for await(const c of req){n+=c.length;if(n>40000)throw Error('Too large');chunks.push(c);}
+  b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+ }
  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==EXACT.length||!EXACT.every(k=>Object.hasOwn(b,k))||!UUID.test(b.workspace_id)||!UUID.test(b.dataset_id)||!OPS.has(b.operation)||!(ROOT_OPS.has(b.operation)?b.board_id===null:UUID.test(b.board_id))||!b.payload||typeof b.payload!=='object'||Array.isArray(b.payload))throw Error('Invalid request');
  return b;
 }
