@@ -48,6 +48,7 @@ export function boardHandler(request,{scope=null,auth=null,origin=null}={}){
   const issue=['login','exchange'].includes(action),next=issue?randomBytes(32).toString('base64url'):null;
   try{
    const result=await auth(action,digest,next?hashToken(next):null,b,p.email||null,p.password||null,cookieMode);
+   if(!result?.ok&&action==='logout'&&cookieMode)return send(200,{result:{ok:true}},{'Set-Cookie':COOKIE+'=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0'});
    if(!result?.ok)return send(401,{error:'Sign-in rejected or temporarily limited'});
    const headers=issue?{'Set-Cookie':COOKIE+'='+next+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+Math.min(2592000,result.max_age)}:action==='logout'?{'Set-Cookie':COOKIE+'=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0'}:{};
    return send(200,{result:{ok:true,...(action==='account'?{email:result.email||null}:{})}},headers);
