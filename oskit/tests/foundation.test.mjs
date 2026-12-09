@@ -54,3 +54,19 @@ test('pilot rejects cross-workspace folder and malformed typed value',()=>{
  assert.equal(validPilotValue('number',3),true);assert.equal(validPilotValue('number','3'),false);
  assert.equal(validPilotValue('date','2026-02-30'),false);assert.equal(validPilotValue('link','javascript:alert(1)'),false);
 });
+
+test('protected board API retains same-origin cookies and does not follow redirects',async()=>{
+ const {boardHealth,createBoardClient,boardFetch}=await import('../ui.mjs');
+ const calls=[],uuid='00000000-0000-4000-8000-000000000001';
+ const request=async(path,opts)=>{
+  calls.push({path,opts});assert.equal(opts.credentials,'same-origin');assert.equal(opts.redirect,'error');assert.equal(opts.cache,'no-store');
+  return new Response(JSON.stringify(path.endsWith('board-health')?{service:'omnidite-os-board-v1',configured:true}:{result:{role:'owner'}}),{status:200});
+ };
+ await boardHealth(request);
+ const client=createBoardClient({workspaceId:uuid,datasetId:uuid,token:'x'.repeat(43),request});
+ assert.equal((await client('context')).role,'owner');
+ assert.equal(calls.length,2);assert.equal(calls[0].opts.headers,undefined);assert.match(calls[1].opts.headers.Authorization,/^Bearer /);
+ await assert.rejects(boardHealth(async()=>{throw new TypeError('Failed to fetch');}),/Vercel session/);
+ await assert.rejects(boardHealth(async()=>new Response('',{status:503})),/database is unavailable/);
+ await assert.rejects(boardFetch('https://other.invalid',{},request),/Invalid board endpoint/);
+});
