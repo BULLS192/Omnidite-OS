@@ -141,4 +141,42 @@ DO $$ DECLARE t text; BEGIN
 END $$;
 REVOKE ALL ON ALL TABLES IN SCHEMA os_v1 FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA os_v1 FROM PUBLIC;
+-- Validate recursive parent chains within the same scope after dataset lock.
+CREATE FUNCTION os_v1.guard_parent_cycle() RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $
+DECLARE cycle_found boolean; scope_sql text;
+BEGIN
+ IF NEW.parent_id IS NULL THEN RETURN NEW; END IF;
+ scope_sql := CASE TG_TABLE_NAME
+ WHEN 'folders' THEN ''
+ WHEN 'items' THEN ' AND t.board_id=$5 AND t.group_id=$6'
+ WHEN 'updates' THEN ' AND t.board_id=$5 AND t.item_id=$6' END;
+ IF TG_TABLE_NAME='folders' THEN
+ EXECUTE 'WITH RECURSIVE chain(id,parent_id) AS (SELECT id,parent_id FROM os_v1.folders WHERE workspace_id=$1 AND dataset_id=$2 AND id=$3 UNION SELECT t.id,t.parent_id FROM os_v1.folders t JOIN chain c ON t.id=c.parent_id WHERE t.workspace_id=$1 AND t.dataset_id=$2) SELECT EXISTS(SELECT 1 FROM chain WHERE id=$4)' INTO cycle_found USING NEW.workspace_id,NEW.dataset_id,NEW.parent_id,NEW.id;
+ ELSE
+ EXECUTE format('WITH RECURSIVE chain(id,parent_id) AS (SELECT t.id,t.parent_id FROM os_v1.%I t WHERE t.workspace_id=$1 AND t.dataset_id=$2 AND t.id=$3%s UNION SELECT t.id,t.parent_id FROM os_v1.%I t JOIN chain c ON t.id=c.parent_id WHERE t.workspace_id=$1 AND t.dataset_id=$2%s) SELECT EXISTS(SELECT 1 FROM chain WHERE id=$4)',TG_TABLE_NAME,scope_sql,TG_TABLE_NAME,scope_sql)
+ INTO cycle_found USING NEW.workspace_id,NEW.dataset_id,NEW.parent_id,NEW.id,NEW.board_id,CASE WHEN TG_TABLE_NAME='items' THEN (to_jsonb(NEW)->>'group_id')::uuid ELSE (to_jsonb(NEW)->>'item_id')::uuid END;
+ END IF;
+ IF NEW.parent_id=NEW.id OR cycle_found THEN RAISE EXCEPTION 'parent cycle' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $;
+DO $ DECLARE t text; BEGIN
+ FOREACH t IN ARRAY ARRAY['folders','items','updates'] LOOP
+ EXECUTE format('CREATE TRIGGER graph_guard BEFORE INSERT OR UPDATE ON os_v1.%I FOR EACH ROW EXECUTE FUNCTION os_v1.guard_parent_cycle()',t);
+ END LOOP;
+END $;
+ALTER TABLE os_v1.datasets ALTER COLUMN state SET DEFAULT 'staged';
+CREATE FUNCTION os_v1.guard_dataset_insert() RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $
+BEGIN
+ IF NEW.state<>'staged' THEN RAISE EXCEPTION 'new dataset must be staged'; END IF;
+ RETURN NEW;
+END $;
+CREATE TRIGGER dataset_insert BEFORE INSERT ON os_v1.datasets FOR EACH ROW EXECUTE FUNCTION os_v1.guard_dataset_insert();
+CREATE FUNCTION os_v1.guard_restore() RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM os_v1.datasets WHERE workspace_id=NEW.workspace_id AND id=NEW.archive_dataset_id AND kind='archive' AND state='sealed') OR
+ NOT EXISTS (SELECT 1 FROM os_v1.datasets WHERE workspace_id=NEW.workspace_id AND id=NEW.active_dataset_id AND kind='active') THEN RAISE EXCEPTION 'restore requires sealed archive to active dataset' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $;
+CREATE TRIGGER restore_guard BEFORE INSERT OR UPDATE ON os_v1.restore_links FOR EACH ROW EXECUTE FUNCTION os_v1.guard_restore();
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA os_v1 FROM PUBLIC;
 COMMIT;
