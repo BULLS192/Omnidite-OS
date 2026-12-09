@@ -167,7 +167,17 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await board.getByLabel('Planned range end for Renamed fixture item',{exact:true}).locator('..').getByRole('button',{name:'Set range',exact:true}).click();
   await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
   await board.getByRole('button',{name:'Gantt',exact:true}).click();await board.locator('.os-v1-timeline-row').getByRole('button',{name:'Renamed fixture item',exact:true}).waitFor();
+  await board.getByRole('heading',{name:'Critical path analysis',exact:true}).waitFor();
+  await board.getByRole('button',{name:'Pivot',exact:true}).click();
+  await board.getByRole('heading',{name:'Pivot summary',exact:true}).waitFor();
+  await board.getByLabel('Pivot group by',{exact:true}).selectOption('group');
+  await board.getByLabel('Pivot numeric column',{exact:true}).selectOption({label:'Effort'});
+  await board.getByRole('columnheader',{name:'Sum',exact:true}).waitFor();
+
   await board.getByRole('button',{name:'Workload',exact:true}).click();await board.getByRole('heading',{name:'Workload by assignee'}).waitFor();
+  await board.getByRole('heading',{name:'Capacity planning',exact:true}).waitFor();
+  await board.getByLabel('Planning start',{exact:true}).fill('2026-12-01');await board.getByLabel('Planning end',{exact:true}).fill('2026-12-09');await board.getByRole('button',{name:'Calculate capacity',exact:true}).click();
+  await board.getByText(/7 \/ 7 task-days/).waitFor();
   await board.getByRole('button',{name:'Table',exact:true}).click();
   await board.getByRole('button',{name:'Board access',exact:true}).click();
   await board.getByLabel('Board access for fixture-viewer',{exact:true}).selectOption('viewer');
