@@ -34,6 +34,8 @@ jobs:
           node-version: '24'
       - name: Existing and new OS Core tests
         run: node --test oskit/tests/*.test.mjs
+      - name: Archive inventory synthetic source-preservation tests
+        run: python3 -m unittest discover -s v1 -p test_archive_inventory.py
       - name: Build static module graph
         run: |
           bash scripts/build-static.sh
