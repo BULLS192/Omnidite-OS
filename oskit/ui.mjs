@@ -327,7 +327,7 @@ export function mountFoundation(){
  const button=(text,cls,fn)=>{const b=make('button',cls,text);b.type='button';b.addEventListener('click',fn);return b;};
  const statuses=['Not started','Working on it','Stuck','Done'],priorities=['High','Medium','Low'];
  const pilot=createPilotStore(window.localStorage),state=pilot.state,boards=state.boards;let selected=boards[0],query='',status='All statuses',mode='Table',sort='Group order',current=null;const uid=()=>crypto.randomUUID();
- const closed=new Set();
+ const closed=new Set();let calendarMonth=new Date().toISOString().slice(0,7);let dragItem=null;
  document.body.classList.add('os-v1');
  const toggle=button('☰','btn os-v1-toggle',()=>{const c=document.body.classList.toggle('os-v1-collapsed');toggle.setAttribute('aria-expanded',String(!c));});
  toggle.setAttribute('aria-label','Toggle workspace navigation');toggle.setAttribute('aria-controls','os-v1-sidebar');sidebar.id='os-v1-sidebar';
@@ -348,7 +348,7 @@ export function mountFoundation(){
  }
  function pick(b){selected=b;query='';search.value='';status='All statuses';statusSelect.value=status;current=null;go(boardView.id,b.name);render();for(const [id,link] of boardLinks)link.classList.toggle('active',id===b.id);}
  function ask(label,initial=''){const v=window.prompt(label,initial);return v?.trim().slice(0,180)||null;}
- function persist(){try{pilot.save();return true;}catch(e){window.alert(e.message);return false;}}
+ function persist(){try{pilot.save();return true;}catch(e){desc.textContent='NOT SAVED · '+e.message;desc.classList.add('os-v1-save-error');return false;}}
  function makeGroup(name='New group'){return {id:uid(),name,items:[]};}
  function drawTree(){
    workspace.replaceChildren();folders.clear();boardLinks.clear();
@@ -357,12 +357,12 @@ export function mountFoundation(){
      const section=make('details','os-v1-workspace');section.open=true;section.append(make('summary','',w.name));
      const tools=make('div','os-v1-tree-tools');
      tools.append(button('+ Folder','os-v1-tree-action',()=>newFolder(w.id,null)),button('+ Board','os-v1-tree-action',()=>newBoard(w.id,null)),button('Rename','os-v1-tree-action',()=>{const name=ask('Workspace name',w.name);if(name){w.name=name;drawTree();persist();render();}}));
-     section.append(tools);workspace.append(section);
+     tools.append(button('Remove empty','os-v1-tree-action',()=>{if(state.workspaces.length<2||boards.some(b=>b.workspaceId===w.id)||state.folders.some(f=>f.workspaceId===w.id)){window.alert('Move or remove workspace contents first.');return;}if(window.confirm('Remove this empty pilot workspace?')){state.workspaces.splice(state.workspaces.indexOf(w),1);drawTree();persist();}}));section.append(tools);workspace.append(section);
      function addBoardLinks(container,folderId){for(const b of boards.filter(b=>b.workspaceId===w.id&&b.folderId===folderId)){const link=button('▤  '+b.name,'nav os-v1-boardlink',e=>{e.stopPropagation();pick(b);});link.dataset.view=boardView.id;link.classList.toggle('active',b===selected);container.append(link);boardLinks.set(b.id,link);}}
      function children(container,parentId){for(const f of state.folders.filter(f=>f.workspaceId===w.id&&f.parentId===parentId)){
        const node=make('details','os-v1-folder');node.open=true;node.append(make('summary','',f.name));const actions=make('div','os-v1-tree-tools');
        actions.append(button('+ Folder','os-v1-tree-action',()=>newFolder(w.id,f.id)),button('+ Board','os-v1-tree-action',()=>newBoard(w.id,f.id)),button('Rename','os-v1-tree-action',()=>{const name=ask('Folder name',f.name);if(name){f.name=name;drawTree();persist();render();}}));
-       node.append(actions);container.append(node);folders.set(f.id,node);addBoardLinks(node,f.id);children(node,f.id);
+       actions.append(button('Remove empty','os-v1-tree-action',()=>{if(state.folders.some(x=>x.parentId===f.id)||boards.some(b=>b.folderId===f.id)){window.alert('Folder must be empty.');return;}if(window.confirm('Remove empty folder?')){state.folders.splice(state.folders.indexOf(f),1);drawTree();persist();}}));node.append(actions);container.append(node);folders.set(f.id,node);addBoardLinks(node,f.id);children(node,f.id);
      }}
      addBoardLinks(section,null);children(section,null);
    }
@@ -381,7 +381,7 @@ export function mountFoundation(){
  const sortSelect=options(['Group order','Item name','Due date'],sort,'Sort items',v=>{sort=v;render();});
  const stats=make('div','os-v1-stats'),content=make('div','os-v1-board-content'),detail=make('aside','os-v1-detail');detail.hidden=true;
  const newTask=(g)=>{const item={id:uid(),name:'New item',owner:'Unassigned',status:'Not started',priority:'Medium',due:'',start:'',updates:[],subitems:[],attachments:[],values:{}};g.items.push(item);current=item;render();detail.querySelector('input')?.focus();};
- controls.append(button('+ New item','os-v1-primary',()=>newTask(selected.groups[0])),button('+ Group','os-v1-secondary',()=>{const name=window.prompt('Group name');if(name?.trim()){selected.groups.push(makeGroup(name.trim()));render();}}),button('+ Column','os-v1-secondary',()=>{const name=ask('Column name');if(!name)return;const kind=ask('Type: '+COLUMN_TYPES.join(', '),'text');if(!COLUMN_TYPES.includes(kind)){window.alert('Unsupported column type');return;}selected.columns.push({id:uid(),name,kind});render();}),button('Board settings','os-v1-secondary',()=>{const name=ask('Board name',selected.name);if(name){selected.name=name;drawTree();go(boardView.id,name);render();}}),search,statusSelect,sortSelect);
+ controls.append(button('+ New item','os-v1-primary',()=>newTask(selected.groups[0])),button('+ Group','os-v1-secondary',()=>{const name=window.prompt('Group name');if(name?.trim()){selected.groups.push(makeGroup(name.trim()));render();}}),button('+ Column','os-v1-secondary',()=>{const name=ask('Column name');if(!name)return;const kind=ask('Type: '+COLUMN_TYPES.join(', '),'text');if(!COLUMN_TYPES.includes(kind)){window.alert('Unsupported column type');return;}selected.columns.push({id:uid(),name,kind});render();}),button('Rename board','os-v1-secondary',()=>{const name=ask('Board name',selected.name);if(name){selected.name=name;drawTree();go(boardView.id,name);render();}}),button('Remove empty board','os-v1-secondary',()=>{if(boards.length<2||selected.groups.some(g=>g.items.length)){window.alert('Board must be empty and at least one board must remain.');return;}if(window.confirm('Remove this empty pilot board?')){boards.splice(boards.indexOf(selected),1);selected=boards[0];drawTree();pick(selected);}}),search,statusSelect,sortSelect);
  search.addEventListener('input',()=>{query=search.value;render();});
  const tabButtons=new Map();
  for(const name of ['Table','Kanban','Timeline','Calendar','My Work']){const b=button(name==='Table'?'▤  Main table':name==='Kanban'?'▥  Kanban':name,'os-v1-tab',()=>{mode=name;render();});tabs.append(b);tabButtons.set(name,b);}
@@ -415,7 +415,7 @@ export function mountFoundation(){
    const groups=filterDemoItems(selected,query,status);for(const g of groups){if(sort==='Item name')g.items.sort((a,b)=>a.name.localeCompare(b.name));if(sort==='Due date')g.items.sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'));}
    if(mode==='Kanban'){
      const kanban=make('div','os-v1-kanban');
-     for(const s of statuses){const lane=make('section','os-v1-lane');lane.append(make('h3','os-v1-'+statusClass(s),s));for(const i of groups.flatMap(g=>g.items).filter(i=>i.status===s)){const card=make('article','os-v1-task-card');card.append(button(i.name,'os-v1-itemlink',()=>{current=i;renderDetail();}),make('p','',i.owner+' · '+i.priority),make('p','',i.due||'No due date'),options(statuses,i.status,'Change status for '+i.name,v=>{i.status=v;render();}));lane.append(card);}kanban.append(lane);}content.append(kanban);
+     for(const s of statuses){const lane=make('section','os-v1-lane');lane.addEventListener('dragover',e=>{if(dragItem)e.preventDefault();});lane.addEventListener('drop',e=>{e.preventDefault();if(dragItem){dragItem.status=s;dragItem=null;render();}});lane.append(make('h3','os-v1-'+statusClass(s),s));for(const i of groups.flatMap(g=>g.items).filter(i=>i.status===s)){const card=make('article','os-v1-task-card');card.draggable=true;card.addEventListener('dragstart',e=>{dragItem=i;e.dataTransfer?.setData('text/plain',i.id);});card.addEventListener('dragend',()=>{dragItem=null;});card.append(button(i.name,'os-v1-itemlink',()=>{current=i;renderDetail();}),make('p','',i.owner+' · '+i.priority),make('p','',i.due||'No due date'),options(statuses,i.status,'Change status for '+i.name,v=>{i.status=v;render();}));lane.append(card);}kanban.append(lane);}content.append(kanban);
    }else if(mode==='Timeline'||mode==='Calendar'||mode==='My Work'){
      const view=make('div','os-v1-schedule');
      let rows=(mode==='My Work'?boards.flatMap(b=>b.groups.flatMap(g=>g.items.map(i=>({i,b})))):groups.flatMap(g=>g.items.map(i=>({i,b:selected}))));
@@ -423,18 +423,24 @@ export function mountFoundation(){
      else{
        rows.sort((a,b)=>(a.i.due||'9999').localeCompare(b.i.due||'9999'));
        const dated=rows.filter(x=>x.i.due),dates=[...new Set(dated.map(x=>x.i.due))];
-       if(mode==='Calendar')for(const date of dates){const group=make('section','os-v1-calendar-group');group.append(make('h3','',date));for(const {i} of dated.filter(x=>x.i.due===date))group.append(button(i.name,'os-v1-itemlink',()=>{current=i;renderDetail();}));view.append(group);}
+       if(mode==='Calendar'){
+         const [yr,mo]=calendarMonth.split('-').map(Number),first=new Date(Date.UTC(yr,mo-1,1)),last=new Date(Date.UTC(yr,mo,0)).getUTCDate();
+         const shift=n=>{const d=new Date(Date.UTC(yr,mo-1+n,1));calendarMonth=d.toISOString().slice(0,7);render();};
+         const bar=make('div','os-v1-calendar-bar');bar.append(button('‹','os-v1-secondary',()=>shift(-1)),make('strong','',first.toLocaleDateString('en',{month:'long',year:'numeric',timeZone:'UTC'})),button('›','os-v1-secondary',()=>shift(1)),button('Today','os-v1-secondary',()=>{calendarMonth=new Date().toISOString().slice(0,7);render();}));view.append(bar);
+         const grid=make('div','os-v1-calendar-grid');for(const day of ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'])grid.append(make('strong','os-v1-calendar-weekday',day));for(let i=0;i<first.getUTCDay();i++)grid.append(make('div','os-v1-calendar-empty'));
+         for(let n=1;n<=last;n++){const day=calendarMonth+'-'+String(n).padStart(2,'0'),box=make('section','os-v1-calendar-group');box.append(make('h3','',String(n)));for(const {i} of dated.filter(x=>x.i.due===day)){const task=button(i.name,'os-v1-itemlink os-v1-'+statusClass(i.status),()=>{current=i;renderDetail();});box.append(task);}grid.append(box);}view.append(grid);
+       }
        else{
          const day=86400000,now=new Date().toISOString().slice(0,10),start=Math.min(Date.parse(now),...dated.map(x=>Date.parse(x.i.start||x.i.due))),end=Math.max(start+day*6,...dated.map(x=>Date.parse(x.i.due))),range=Math.max(day,end-start+day);
          view.append(make('p','os-v1-note',new Date(start).toISOString().slice(0,10)+' — '+new Date(end).toISOString().slice(0,10)));
          for(const {i} of dated){const row=make('div','os-v1-timeline-row');const track=make('div','os-v1-timeline-track'),bar=make('span','os-v1-'+statusClass(i.status));const from=Math.min(Date.parse(i.start||i.due),Date.parse(i.due)),to=Date.parse(i.due);bar.style.left=(100*(from-start)/range)+'%';bar.style.width=(100*(to-from+day)/range)+'%';bar.title=(i.start||i.due)+' – '+i.due;track.append(bar);row.append(button(i.name,'os-v1-itemlink',()=>{current=i;renderDetail();}),track);view.append(row);}
        }
        if(!dated.length)view.append(make('p','os-v1-note','No dated tasks.'));
-       if(rows.length!==dated.length)view.append(make('p','os-v1-note',(rows.length-dated.length)+' items without due dates'));
+       if(mode==='Calendar'&&dates.length&&!dates.some(d=>d.startsWith(calendarMonth)))view.append(make('p','os-v1-note','No deadlines in this month.'));if(rows.length!==dated.length)view.append(make('p','os-v1-note',(rows.length-dated.length)+' items without due dates'));
      }content.append(view);
    }else for(const g of groups){
      const original=selected.groups.find(x=>x.id===g.id),section=make('article','os-v1-group');const groupHead=make('div','os-v1-group-head');
-     groupHead.append(button((closed.has(g.id)?'▸ ':'▾ ')+g.name,'os-v1-group-title',()=>{closed.has(g.id)?closed.delete(g.id):closed.add(g.id);render();}),make('span','os-v1-note',g.items.length+' items'),button('Rename','os-v1-secondary',()=>{const name=ask('Group name',original.name);if(name){original.name=name;render();}}));section.append(groupHead);
+     groupHead.append(button((closed.has(g.id)?'▸ ':'▾ ')+g.name,'os-v1-group-title',()=>{closed.has(g.id)?closed.delete(g.id):closed.add(g.id);render();}),make('span','os-v1-note',g.items.length+' items'),button('Rename','os-v1-secondary',()=>{const name=ask('Group name',original.name);if(name){original.name=name;render();}}),button('Remove empty','os-v1-secondary',()=>{if(original.items.length||selected.groups.length<2){window.alert('Group must be empty and at least one group must remain.');return;}if(window.confirm('Remove empty group?')){selected.groups.splice(selected.groups.indexOf(original),1);render();}}));section.append(groupHead);
      if(!closed.has(g.id)){
        const wrap=make('div','table-wrap'),table=make('table','os-v1-table'),thead=make('thead'),hr=make('tr');
        for(const name of ['Item','Owner','Status','Priority','Due date',...selected.columns.map(c=>c.name),'Updates']){const th=make('th','',name);th.scope='col';hr.append(th);}thead.append(hr);table.append(thead);const tbody=make('tbody');
