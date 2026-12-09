@@ -344,7 +344,7 @@ export function mountFoundation(){
  const folders=new Map();
  const boardLinks=new Map();
  function go(id,title){
-   window.navigate(id);document.getElementById('title').textContent=title;document.body.classList.toggle('os-v1-board-mode',id===boardView.id||id===archiveView.id);closeMobile();
+   window.navigate(id);document.getElementById('title').textContent=title;document.body.classList.toggle('os-v1-board-mode',id===boardView.id||id===archiveView.id||id==='os-v1-connected');closeMobile();
  }
  function pick(b){selected=b;query='';search.value='';status='All statuses';statusSelect.value=status;current=null;go(boardView.id,b.name);render();for(const [id,link] of boardLinks)link.classList.toggle('active',id===b.id);}
  function ask(label,initial=''){const v=window.prompt(label,initial);return v?.trim().slice(0,180)||null;}
@@ -502,7 +502,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
   body.replaceChildren();if(!ctx)return;
   const top=make('div','os-v1-controls');top.append(make('strong','',ctx.workspace.name+' · '+ctx.role),button('Disconnect','os-v1-secondary',reset));
   if(ctx.role==='owner'){
-   top.append(button('+ Folder','os-v1-secondary',()=>{const name=ask('Folder name');if(name)run(async e=>{await api('create_folder',null,{name});ctx=await api('context');await refresh(e);});}),button('+ Board','os-v1-primary',()=>{const name=ask('Board name');if(name)run(async e=>{const v=await api('create_board',null,{name});active=v.id;await refresh(e);});}));
+   top.append(button('+ Folder','os-v1-secondary',()=>{const name=ask('Folder name');if(name)run(async e=>{await api('create_folder',null,{name});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}),button('+ Board','os-v1-primary',()=>{const name=ask('Board name');if(name)run(async e=>{const v=await api('create_board',null,{name});active=v.id;await refresh(e);});}));
   }body.append(top);
   const chooser=make('div','os-v1-controls');for(const b of ctx.boards||[]){const name=(ctx.folders?.find(f=>f.id===b.folder_id)?.name||'')+' / '+b.name;chooser.append(button(name,active===b.id?'os-v1-primary':'os-v1-secondary',()=>run(e=>load(b.id,e))));}body.append(chooser);
   if(!snapshot||!active){body.append(make('p','os-v1-note','Select an accessible board.'));return;}
@@ -535,5 +535,5 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
    }}rows(null,0);table.append(tbody);wrap.append(table);section.append(wrap);body.append(section);
   }
  }
- form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;run(async e=>{const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim(),token:credential.value});credential.value='';const context=await candidate('context'),rows=await candidate('list');if(e!==epoch)return;api=candidate;ctx={...context,boards:rows};form.hidden=true;draw();});});
+ form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;run(async e=>{const health=await fetch('/api/v1/board-health',{cache:'no-store',credentials:'omit',redirect:'error'});if(!health.ok)throw Error('Connected service is not configured; no token sent');const info=await health.json();if(info.service!=='omnidite-os-board-v1'||info.configured!==true)throw Error('Connected service is not configured; no token sent');const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim(),token:credential.value});credential.value='';const context=await candidate('context'),rows=await candidate('list');if(e!==epoch)return;api=candidate;ctx={...context,boards:rows};form.hidden=true;draw();});});
 }
