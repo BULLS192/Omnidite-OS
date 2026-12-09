@@ -483,19 +483,19 @@ export function createBoardClient({workspaceId,datasetId,token,request=fetch}){
 }
 export function mountConnectedBoards({main,nav,tree,go,make,button}){
  const view=make('section','view os-v1-work os-v1-modern');view.id='os-v1-connected';main.append(view);
- const header=make('header','os-v1-board-header');header.append(make('div','os-v1-kicker','CONNECTED WORK MANAGEMENT'),make('h2','','Connected boards'),make('p','os-v1-note','Requires an authorized workspace service and scoped token. Pilot data is never transferred. The static preview has no connected database.'));
+ const header=make('header','os-v1-board-header');header.append(make('div','os-v1-kicker','CONNECTED WORK MANAGEMENT'),make('h2','','Connected boards'),make('p','os-v1-note','Requires an authorized workspace service and scoped token. Pilot data is never transferred. The connected service must be configured before use.'));
  const form=make('form','os-v1-connect-form');
  const input=(label,type)=>{const wrap=make('label','os-v1-connect-label',label),el=make('input','input');el.type=type;el.required=true;el.autocomplete='off';el.setAttribute('aria-label',label);wrap.append(el);form.append(wrap);return el;};
  const workspace=input('Workspace ID','text'),dataset=input('Active dataset ID','text'),credential=input('Scoped access token','password');
  const connect=make('button','os-v1-primary','Connect');connect.type='submit';form.append(connect);
  const notice=make('p','os-v1-note');notice.setAttribute('role','status');
  const body=make('div','os-v1-connected-content');view.append(header,form,notice,body);
- let api=null,ctx=null,active=null,snapshot=null,busy=false,epoch=0;
+ let api=null,ctx=null,active=null,snapshot=null,busy=false,epoch=0,mode='Table',query='',filter='',sort='Position',month=new Date().toISOString().slice(0,7);let drag=null;const chosen=new Set();
  const link=button('◈  Connected boards','nav',e=>{e.stopPropagation();go(view.id,'Connected boards');});link.dataset.view=view.id;tree.append(link);
  const ask=(label,initial='')=>window.prompt(label,initial)?.trim()||null;
- function reset(){epoch++;api=null;ctx=null;active=null;snapshot=null;body.replaceChildren();form.hidden=false;credential.value='';notice.textContent='Disconnected.';}
+ function reset(){chosen.clear();mode='Table';query='';filter='';epoch++;api=null;ctx=null;active=null;snapshot=null;body.replaceChildren();form.hidden=false;credential.value='';notice.textContent='Disconnected.';}
  async function run(fn){if(busy)return;const e=epoch;busy=true;notice.textContent='Working…';try{await fn(e);if(e===epoch)notice.textContent='Connected · database-backed records';}catch(err){if(e===epoch)notice.textContent=err.message;}finally{busy=false;}}
- async function load(id,e){const s=await api('read',id);if(e!==epoch)return;active=id;snapshot=s;draw();}
+ async function load(id,e){const s=await api('read',id);if(e!==epoch)return;if(active!==id){chosen.clear();query='';filter='';}active=id;snapshot=s;draw();}
  async function refresh(e){const rows=await api('list');if(e!==epoch)return;ctx.boards=rows;if(active&&!rows.some(x=>x.id===active)){active=null;snapshot=null;}if(active)await load(active,e);else draw();}
  function mutate(op,payload={},id=active){return run(async e=>{await api(op,id,payload);if(e===epoch)await refresh(e);});}
  function draw(){
@@ -513,17 +513,59 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
   }
   body.append(actions);
   const values=new Map(s.values.map(v=>[v.item_id+':'+v.column_id,v.typed_value]));
+  const col=(name,kind)=>s.columns.find(c=>c.name.toLowerCase()===name&&c.kind===kind)||s.columns.find(c=>c.kind===kind);
+  const statusCol=col('status','status'),ownerCol=col('owner','person'),dueCol=col('due date','date'),startCol=s.columns.find(c=>c.kind==='date'&&c.name.toLowerCase()==='start date');
+  const val=(i,c)=>c?values.get(i.id+':'+c.id)??'':'';
+  const statuses=['Not started','Working on it','Stuck','Done'];
+  const stateOf=i=>val(i,statusCol)||'Not started';
+  const filtered=i=>(!filter||stateOf(i)===filter)&&(!query||[i.name,...s.columns.map(c=>String(val(i,c)))].some(v=>String(v).toLowerCase().includes(query.toLowerCase())));
+  const order=(a,b)=>sort==='Name'?a.name.localeCompare(b.name):sort==='Due date'?String(val(a,dueCol)||'9999').localeCompare(String(val(b,dueCol)||'9999')):(a.position??0)-(b.position??0)||a.id.localeCompare(b.id);
+  const visible=s.items.filter(filtered).sort(order);
+  const visibleIds=new Set(visible.map(i=>i.id));for(const i of visible){let p=i.parent_id;const seen=new Set();while(p&&!seen.has(p)){seen.add(p);visibleIds.add(p);p=s.items.find(x=>x.id===p)?.parent_id;}}
+  const tabs=make('div','os-v1-views');for(const m of ['Table','Kanban','Timeline','Calendar','My Work']){const tab=button(m,'os-v1-tab'+(m===mode?' active':''),()=>{mode=m;chosen.clear();draw();});tab.setAttribute('aria-pressed',String(m===mode));tabs.append(tab);}body.append(tabs);
+  const toolbar=make('div','os-v1-controls');
+  const search=make('input','input os-v1-search');search.type='search';search.placeholder='Search connected items';search.value=query;search.setAttribute('aria-label','Search connected items');search.addEventListener('change',()=>{query=search.value;chosen.clear();draw();});search.addEventListener('keydown',e=>{if(e.key==='Enter'){query=search.value;chosen.clear();draw();}});toolbar.append(search);
+  function select(label,options,value,onchange){const f=make('select','os-v1-select');f.setAttribute('aria-label',label);for(const [v,n] of options){const o=make('option','',n);o.value=v;f.append(o);}f.value=value;f.addEventListener('change',()=>onchange(f.value));return f;}
+  toolbar.append(select('Connected status filter',[['','All statuses'],...statuses.map(v=>[v,v])],filter,v=>{filter=v;chosen.clear();draw();}),select('Connected sort',['Position','Name','Due date'].map(v=>[v,v]),sort,v=>{sort=v;draw();}));
+  toolbar.append(make('span','os-v1-note',visible.length+' of '+s.items.length+' items'));body.append(toolbar);
+  const stats=make('div','os-v1-stats');for(const t of [s.items.length+' items',s.items.filter(i=>stateOf(i)==='Done').length+' completed',s.items.filter(i=>stateOf(i)==='Stuck').length+' blocked'])stats.append(make('span','',t));body.append(stats);
+  const boardArea=make('div','os-v1-board-content');body.append(boardArea);
+  const statusCss=v=>({'Not started':'idle','Working on it':'working','Stuck':'stuck','Done':'done'}[v]||'idle');
+
   function itemDetails(i){
    const section=make('section','os-v1-connected-details');section.append(make('h3','',i.name));
    for(const u of s.updates.filter(x=>x.item_id===i.id))section.append(make('p','os-v1-update',u.source_author+': '+u.body));
    for(const a of s.attachments.filter(x=>x.item_id===i.id))section.append(make('p','os-v1-note',a.filename+' · '+a.state+' (metadata only)'));
    if(edit){const comment=make('textarea','input');comment.setAttribute('aria-label','Connected update');section.append(comment,button('Post update','os-v1-primary',()=>{if(comment.value.trim())mutate('post_update',{item_id:i.id,body:comment.value.trim()});}),button('+ Subitem','os-v1-secondary',()=>{const name=ask('Subitem name');if(name)mutate('create_item',{name,group_id:i.group_id,parent_id:i.id});}),button('Rename item','os-v1-secondary',()=>{const name=ask('Item name',i.name);if(name)mutate('rename_item',{item_id:i.id,name});}),button('Remove item','os-v1-secondary',()=>{if(window.confirm('Soft-delete this active item?'))mutate('soft_delete_item',{item_id:i.id});}));}
-   body.querySelector('.os-v1-connected-details')?.remove();body.append(section);section.scrollIntoView({block:'nearest'});
+   section.prepend(button('Close details','os-v1-secondary',()=>section.remove()));if(edit&&!i.parent_id&&!s.items.some(x=>x.parent_id===i.id))section.append(select('Move connected item',s.groups.map(g=>[g.id,g.name]),i.group_id,v=>mutate('move_item',{item_id:i.id,group_id:v})));body.querySelector('.os-v1-connected-details')?.remove();body.append(section);section.scrollIntoView({block:'nearest'});
+  }
+  if(mode==='Kanban'){
+   if(!statusCol){boardArea.append(make('p','os-v1-note','Add a status column to enable Kanban.'));return;}
+   const lanes=make('div','os-v1-kanban');for(const status of statuses){const lane=make('section','os-v1-lane');lane.append(make('h3','os-v1-'+statusCss(status),status));lane.addEventListener('dragover',e=>{if(edit&&drag)e.preventDefault();});lane.addEventListener('drop',e=>{e.preventDefault();if(edit&&drag){const id=drag;drag=null;mutate('set_cell',{item_id:id,column_id:statusCol.id,value:status});}});
+   for(const i of visible.filter(i=>stateOf(i)===status)){const card=make('article','os-v1-task-card');card.draggable=edit;card.addEventListener('dragstart',e=>{drag=i.id;e.dataTransfer?.setData('text/plain',i.id);});card.addEventListener('dragend',()=>{drag=null;});card.append(button(i.name,'os-v1-itemlink',()=>itemDetails(i)),make('p','',String(val(i,ownerCol)||'Unassigned')),make('p','',String(val(i,dueCol)||'No deadline')));if(edit)card.append(select('Connected Kanban status for '+i.name,statuses.map(v=>[v,v]),status,v=>mutate('set_cell',{item_id:i.id,column_id:statusCol.id,value:v})));lane.append(card);}lanes.append(lane);}boardArea.append(lanes);return;
+  }
+  if(mode==='Timeline'||mode==='Calendar'){
+   if(!dueCol){boardArea.append(make('p','os-v1-note','Add a date column to enable scheduling.'));return;}
+   const dated=visible.filter(i=>validPilotValue('date',val(i,dueCol))&&val(i,dueCol));const schedule=make('div','os-v1-schedule');
+   if(mode==='Calendar'){
+    const [yr,mo]=month.split('-').map(Number),first=new Date(Date.UTC(yr,mo-1,1)),last=new Date(Date.UTC(yr,mo,0)).getUTCDate();
+    const shift=n=>{month=new Date(Date.UTC(yr,mo-1+n,1)).toISOString().slice(0,7);draw();};
+    const bar=make('div','os-v1-calendar-bar');bar.append(button('‹','os-v1-secondary',()=>shift(-1)),make('strong','',first.toLocaleDateString('en',{month:'long',year:'numeric',timeZone:'UTC'})),button('›','os-v1-secondary',()=>shift(1)),button('Today','os-v1-secondary',()=>{month=new Date().toISOString().slice(0,7);draw();}));schedule.append(bar);
+    const grid=make('div','os-v1-calendar-grid');for(const day of ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'])grid.append(make('strong','os-v1-calendar-weekday',day));for(let n=0;n<first.getUTCDay();n++)grid.append(make('div','os-v1-calendar-empty'));
+    for(let n=1;n<=last;n++){const date=month+'-'+String(n).padStart(2,'0'),cell=make('section','os-v1-calendar-group');cell.append(make('h3','',String(n)));for(const i of dated.filter(i=>val(i,dueCol)===date))cell.append(button(i.name,'os-v1-itemlink os-v1-'+statusCss(stateOf(i)),()=>itemDetails(i)));grid.append(cell);}schedule.append(grid);
+   }else if(dated.length){
+    const day=86400000,range=dated.map(i=>{const due=Date.parse(val(i,dueCol)),start=validPilotValue('date',val(i,startCol))&&val(i,startCol)?Date.parse(val(i,startCol)):due;return {i,start:Math.min(start,due),due};});const min=Math.min(...range.map(r=>r.start)),max=Math.max(min+day*6,...range.map(r=>r.due)),span=max-min+day;schedule.append(make('p','os-v1-note',new Date(min).toISOString().slice(0,10)+' — '+new Date(max).toISOString().slice(0,10)));
+    for(const r of range){const row=make('div','os-v1-timeline-row'),track=make('div','os-v1-timeline-track'),bar=make('span','os-v1-'+statusCss(stateOf(r.i)));bar.style.left=100*(r.start-min)/span+'%';bar.style.width=100*(r.due-r.start+day)/span+'%';bar.title=val(r.i,dueCol);track.append(bar);row.append(button(r.i.name,'os-v1-itemlink',()=>itemDetails(r.i)),track);schedule.append(row);}
+   }else schedule.append(make('p','os-v1-note','No dated tasks'));
+   schedule.append(make('p','os-v1-note',(visible.length-dated.length)+' undated items'));boardArea.append(schedule);return;
+  }
+  if(mode==='My Work'){
+   const panel=make('div','os-v1-schedule'),owner=make('input','input');owner.placeholder='Filter assignee';owner.setAttribute('aria-label','Connected assignee filter');panel.append(make('p','os-v1-note','Assigned items on this accessible board. Workspace-wide aggregation is not enabled.'),owner);const list=make('div');panel.append(list);function show(){list.replaceChildren();for(const i of visible.filter(i=>String(val(i,ownerCol)||'Unassigned').toLowerCase().includes(owner.value.toLowerCase()))){const row=make('div','os-v1-schedule-row');row.append(button(i.name,'os-v1-itemlink',()=>itemDetails(i)),make('span','',String(val(i,ownerCol)||'Unassigned')),make('span','',stateOf(i)),make('span','',String(val(i,dueCol)||'—')));list.append(row);}}owner.addEventListener('input',show);show();boardArea.append(panel);return;
   }
   for(const g of s.groups){
-   const section=make('article','os-v1-group'),head=make('div','os-v1-group-head');head.append(make('h3','',g.name));if(edit)head.append(button('+ Item','os-v1-secondary',()=>{const name=ask('Item name');if(name)mutate('create_item',{name,group_id:g.id});}));section.append(head);
-   const wrap=make('div','table-wrap'),table=make('table','os-v1-table'),thead=make('thead'),tr=make('tr');for(const n of ['Item',...s.columns.map(c=>c.name)])tr.append(make('th','',n));thead.append(tr);table.append(thead);
-   const tbody=make('tbody'),groupItems=s.items.filter(i=>i.group_id===g.id);
+   const section=make('article','os-v1-group'),head=make('div','os-v1-group-head');head.append(make('h3','',g.name));if(edit)head.append(button('+ Item','os-v1-secondary',()=>{const name=ask('Item name');if(name)mutate('create_item',{name,group_id:g.id});}),button('Rename group','os-v1-secondary',()=>{const name=ask('Group name',g.name);if(name)mutate('rename_group',{group_id:g.id,name});}));section.append(head);
+   const wrap=make('div','table-wrap'),table=make('table','os-v1-table'),thead=make('thead'),tr=make('tr');tr.append(make('th','','Item'));for(const c of s.columns){const th=make('th','',c.name);if(edit)th.append(button('⋯','os-v1-secondary',()=>{const name=ask('Column name',c.name);if(name)mutate('rename_column',{column_id:c.id,name});}));tr.append(th);}thead.append(tr);table.append(thead);
+   const tbody=make('tbody'),groupItems=s.items.filter(i=>i.group_id===g.id&&visibleIds.has(i.id)).sort(order);
    function rows(parent,level){for(const i of groupItems.filter(x=>(x.parent_id||null)===parent)){
     const row=make('tr'),first=make('td');const name=button((level?'↳ '.repeat(Math.min(level,4)):'')+i.name,'os-v1-itemlink',()=>itemDetails(i));first.append(name);row.append(first);
     for(const c of s.columns){const v=values.get(i.id+':'+c.id)??null,td=make('td');if(!edit){td.textContent=v===null?'—':String(v);}else{
@@ -532,7 +574,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button}){
      else{field=make('input','os-v1-cell');field.type=c.kind==='number'?'number':c.kind==='checkbox'?'checkbox':c.kind==='date'?'date':c.kind==='link'?'url':'text';if(c.kind==='checkbox')field.checked=v===true;else field.value=v??'';}
      field.setAttribute('aria-label',c.name+' for '+i.name);field.addEventListener('change',()=>{const val=c.kind==='checkbox'?field.checked:c.kind==='number'?(field.value===''?null:Number(field.value)):field.value;if(!validPilotValue(c.kind,val)){notice.textContent='Invalid column value';return;}mutate('set_cell',{item_id:i.id,column_id:c.id,value:val});});td.append(field);
     }row.append(td);}tbody.append(row);rows(i.id,level+1);
-   }}rows(null,0);table.append(tbody);wrap.append(table);section.append(wrap);body.append(section);
+   }}rows(null,0);table.append(tbody);wrap.append(table);section.append(wrap);boardArea.append(section);
   }
  }
  form.addEventListener('submit',e=>{e.preventDefault();if(busy)return;run(async e=>{const health=await fetch('/api/v1/board-health',{cache:'no-store',credentials:'omit',redirect:'error'});if(!health.ok)throw Error('Connected service is not configured; no token sent');const info=await health.json();if(info.service!=='omnidite-os-board-v1'||info.configured!==true)throw Error('Connected service is not configured; no token sent');const candidate=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim(),token:credential.value});credential.value='';const context=await candidate('context'),rows=await candidate('list');if(e!==epoch)return;api=candidate;ctx={...context,boards:rows};form.hidden=true;draw();});});
