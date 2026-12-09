@@ -83,6 +83,9 @@ jobs:
       - name: Desktop and mobile interaction smoke test
         run: |
           OS_PLAYWRIGHT_MODULE="$RUNNER_TEMP/os-browser/node_modules/playwright" node v1/browser-acceptance.cjs
+      - name: Shared views and assigned-to-me synthetic UI fixture
+        run: |
+          OS_PLAYWRIGHT_MODULE="$RUNNER_TEMP/os-browser/node_modules/playwright" node v1/shared-views-ui-fixture.cjs
       - name: Prepare synthetic connected-board database
         run: |
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/connected-browser-fixture.sql
