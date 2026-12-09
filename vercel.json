@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "echo Static build needs no dependencies",
+  "installCommand": "npm install --omit=dev --ignore-scripts --no-audit --no-fund",
   "buildCommand": "bash scripts/build-static.sh",
   "outputDirectory": "out",
   "headers": [
