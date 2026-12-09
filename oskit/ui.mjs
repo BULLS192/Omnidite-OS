@@ -683,6 +683,54 @@ export function connectedLabels(column){
  return column?.kind==='status'?[{name:'Not started',color:'#64748b'},{name:'Working on it',color:'#d97706'},{name:'Stuck',color:'#dc2626'},{name:'Done',color:'#16844b'}]:[];
 }
 export function statusLabelColor(column,value){return connectedLabels(column).find(l=>l.name===value)?.color||'#64748b';}
+
+const PLAN_DAY=86400000;
+// Dependency-only CPM: all tasks use inclusive calendar-day durations. No release
+// dates, calendars, resource constraints or implicit changes to stored dates.
+export function analyzeCriticalPath(tasks,dependencies){
+ const nodes=new Map(),successors=new Map(),indegree=new Map(),earliest=new Map(),latest=new Map(),order=[];
+ let missing=0,undated=0;
+ if(tasks.length>5000||dependencies.length>20000)return {ok:false,reason:'Board exceeds analysis limit'};
+ for(const task of tasks){
+  const duration=task.range?Math.round((Date.parse(task.range.end)-Date.parse(task.range.start))/PLAN_DAY)+1:0;
+  if(!Number.isSafeInteger(duration)||duration<1||duration>366000){undated++;continue;}
+  nodes.set(task.id,{duration});successors.set(task.id,new Set());indegree.set(task.id,0);earliest.set(task.id,0);
+ }
+ for(const dep of dependencies){
+  const from=dep.predecessor_id,to=dep.item_id;
+  if(!nodes.has(from)||!nodes.has(to)){missing++;continue;}
+  if(!successors.get(from).has(to)){successors.get(from).add(to);indegree.set(to,indegree.get(to)+1);}
+ }
+ const queue=[...nodes.keys()].filter(id=>indegree.get(id)===0);let duration=0;
+ for(let at=0;at<queue.length;at++){
+  const id=queue[at],finish=earliest.get(id)+nodes.get(id).duration;order.push(id);duration=Math.max(duration,finish);
+  for(const to of successors.get(id)){earliest.set(to,Math.max(earliest.get(to),finish));indegree.set(to,indegree.get(to)-1);if(indegree.get(to)===0)queue.push(to);}
+ }
+ if(order.length!==nodes.size)return {ok:false,reason:'Dependency cycle detected'};
+ for(const id of order.slice().reverse()){
+  let finish=duration;for(const to of successors.get(id))finish=Math.min(finish,latest.get(to));
+  latest.set(id,finish-nodes.get(id).duration);
+ }
+ return {ok:true,duration,undated,missing,complete:undated===0&&missing===0,rows:order.map(id=>({id,duration:nodes.get(id).duration,earliest:earliest.get(id),latest:latest.get(id),slack:latest.get(id)-earliest.get(id)}))};
+}
+export function weekdaysInRange(start,end){
+ const a=Date.parse(start),b=Date.parse(end);
+ if(!Number.isFinite(a)||!Number.isFinite(b)||a>b)return 0;
+ const days=Math.round((b-a)/PLAN_DAY)+1;let total=Math.floor(days/7)*5;
+ for(let i=0;i<days%7;i++){const weekday=new Date(a+i*PLAN_DAY).getUTCDay();if(weekday!==0&&weekday!==6)total++;}
+ return total;
+}
+export function summarizeCapacity(rows,start,end,capacityPerDay){
+ const result=new Map(),capacity=weekdaysInRange(start,end)*capacityPerDay;
+ for(const row of rows){if(row.done||!row.range)continue;const from=row.range.start>start?row.range.start:start,to=row.range.end<end?row.range.end:end;if(from>to)continue;
+ const effort=weekdaysInRange(from,to);if(!effort)continue;const key=row.assignee||'Unassigned',stat=result.get(key)||{items:0,effort:0};stat.items++;stat.effort+=effort;result.set(key,stat);}
+ return [...result].map(([assignee,s])=>({assignee,...s,capacity,utilization:capacity?s.effort/capacity:null})).sort((a,b)=>b.effort-a.effort||a.assignee.localeCompare(b.assignee));
+}
+export function pivotSummary(rows){
+ const result=new Map();
+ for(const row of rows){const key=row.group||'Unassigned',bucket=result.get(key)||{group:key,total:0,done:0,sum:0,numeric:0};bucket.total++;if(row.done)bucket.done++;if(typeof row.value==='number'&&Number.isFinite(row.value)){bucket.sum+=row.value;bucket.numeric++;}result.set(key,bucket);}
+ return [...result.values()].sort((a,b)=>b.total-a.total||a.group.localeCompare(b.group));
+}
 export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pilotWorkspace}){
  const view=make('section','view os-v1-work os-v1-modern');view.id='os-v1-connected';main.append(view);
  const header=make('header','os-v1-board-header');header.append(make('div','os-v1-kicker','CONNECTED WORK MANAGEMENT'),make('h2','','Connected boards'),make('p','os-v1-note','Sign in with your account, or use your existing recovery token to set up a password. Local pilot records are kept separate.'));
@@ -696,13 +744,13 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  const email=make('input','input'),password=make('input','input');email.type='email';email.required=true;email.autocomplete='username';email.maxLength=254;email.setAttribute('aria-label','Account email');email.placeholder='Email';
  password.type='password';password.required=true;password.autocomplete='current-password';password.setAttribute('aria-label','Account password');password.placeholder='Password';
  const signIn=make('button','os-v1-primary','Sign in');signIn.type='submit';const useToken=make('button','os-v1-secondary','Use recovery token');useToken.type='button';
- loginForm.append(email,password,signIn,useToken,make('p','os-v1-note','First time? Use your existing recovery token, then set up your account from My profile.'));
+ const emailLabel=make('label','os-v1-connect-label','Email address'),passwordLabel=make('label','os-v1-connect-label','Password');emailLabel.append(email);passwordLabel.append(password);loginForm.append(emailLabel,passwordLabel,signIn,useToken,make('p','os-v1-note','First time? Use your existing recovery token, then set up your account from My profile.'));
  function loginMode(usePassword){credential.parentElement.hidden=usePassword;keepLabel.hidden=usePassword;connect.hidden=usePassword;switchLogin.hidden=usePassword;credential.required=!usePassword;loginForm.hidden=!usePassword;}
  switchLogin.addEventListener('click',()=>{loginMode(true);email.focus();});useToken.addEventListener('click',()=>{loginMode(false);credential.focus();});
  const notice=make('p','os-v1-note');notice.setAttribute('role','status');
  const body=make('div','os-v1-connected-content');view.append(header,form,loginForm,notice,body);
  let api=null,ctx=null,active=null,snapshot=null,busy=false,sessionActive=false,epoch=0,mode='Table',query='',filter='',sort='Position',month=new Date().toISOString().slice(0,7);let drag=null,workRows=[],workMore=false;const chosen=new Set();
- let panelMode='boards',profile=null,teams=[],templates=[],inbox=[],dashboards=[],dashboardData=null,directory=null,navData={favorites:[],recent:[]},searchTerm='',searchResults=null,pendingItem=null;const closedGroups=new Set(),closedItems=new Set();let selectedView=null,hiddenColumns=new Set();
+ let panelMode='boards',profile=null,teams=[],templates=[],inbox=[],dashboards=[],dashboardData=null,directory=null,navData={favorites:[],recent:[]},searchTerm='',searchResults=null,pendingItem=null;const closedGroups=new Set(),closedItems=new Set();let selectedView=null,hiddenColumns=new Set(),pivotGroup='status',pivotNumeric='',capacityStart='',capacityEnd='',capacityPerDay=1;
  const cloudMenu=make('div','os-v1-cloud-menu');cloudMenu.hidden=true;
  const localSandbox=make('details','os-v1-local-sandbox');localSandbox.hidden=true;localSandbox.append(make('summary','','Local sandbox · not synced'));
  const link=button('◈  Connected boards','nav',e=>{e.stopPropagation();panelMode='boards';go(view.id,'Connected boards');if(ctx)draw();});link.dataset.view=view.id;tree.append(link,cloudMenu,localSandbox);
@@ -753,7 +801,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
    if(account.email){setup.append(make('p','',account.email),make('p','os-v1-note','Your email and password are registered. Use them to sign in again when a session expires. Keep your recovery token safe. Password reset and invitations are not yet available.'));panel.append(setup);return;}
    setup.append(make('p','os-v1-note','Choose an email and a unique password of at least 12 characters (maximum 72 UTF-8 bytes). Your email is a login identifier, not yet a verified email address. Keep your recovery token safe.'));
    const form=make('form','os-v1-settings-form'),address=make('input','input'),secret=make('input','input'),confirm=make('input','input');address.type='email';address.required=true;address.maxLength=254;address.autocomplete='username';address.setAttribute('aria-label','New account email');for(const [el,label] of [[secret,'New account password'],[confirm,'Confirm new account password']]){el.type='password';el.required=true;el.minLength=12;el.autocomplete='new-password';el.setAttribute('aria-label',label);}
-   const save=make('button','os-v1-primary','Set up account');save.type='submit';form.append(address,secret,confirm,save);form.addEventListener('submit',ev=>{ev.preventDefault();if(secret.value!==confirm.value||new TextEncoder().encode(secret.value).length>72){notice.textContent='Passwords must match and be no longer than 72 UTF-8 bytes.';return;}const p={email:address.value.trim(),password:secret.value};run(async e=>{await api('auth_enroll',null,p);if(e!==epoch)return;secret.value=confirm.value='';const login=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim()});await login('auth_login',null,p);await enterAuthenticated(login,e,true);panelMode='profile';draw();});});setup.append(form);panel.append(setup);
+   const save=make('button','os-v1-primary','Set up account');save.type='submit';address.placeholder='Email address';secret.placeholder='At least 12 characters';confirm.placeholder='Repeat password';for(const [name,el] of [['Email address',address],['New password',secret],['Confirm password',confirm]]){const field=make('label','',name);field.append(el);form.append(field);}const show=make('input');show.type='checkbox';const showLabel=make('label','os-v1-controls','Show passwords');showLabel.prepend(show);show.addEventListener('change',()=>{secret.type=confirm.type=show.checked?'text':'password';});form.append(showLabel,save);form.addEventListener('submit',ev=>{ev.preventDefault();if(secret.value!==confirm.value||new TextEncoder().encode(secret.value).length>72){notice.textContent='Passwords must match and be no longer than 72 UTF-8 bytes.';return;}const p={email:address.value.trim(),password:secret.value};run(async e=>{await api('auth_enroll',null,p);if(e!==epoch)return;secret.value=confirm.value='';const login=createBoardClient({workspaceId:workspace.value.trim(),datasetId:dataset.value.trim()});await login('auth_login',null,p);await enterAuthenticated(login,e,true);panelMode='profile';draw();});});setup.append(form);panel.append(setup);
   });
  }
  function renderProfile(){
@@ -954,10 +1002,10 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   const order=(a,b)=>sort==='Name'?a.name.localeCompare(b.name):sort==='Due date'?String(val(a,dueCol)||'9999').localeCompare(String(val(b,dueCol)||'9999')):(a.position??0)-(b.position??0)||a.id.localeCompare(b.id);
   const visible=s.items.filter(filtered).sort(order);
   const visibleIds=new Set(visible.map(i=>i.id));for(const i of visible){let p=i.parent_id;const seen=new Set();while(p&&!seen.has(p)){seen.add(p);visibleIds.add(p);p=s.items.find(x=>x.id===p)?.parent_id;}}
-  const tabs=make('div','os-v1-views');for(const m of ['Table','Kanban','Timeline','Calendar','Cards','Chart','Gantt','Workload','My Work']){const tab=button(m,'os-v1-tab'+(m===mode?' active':''),()=>{chosen.clear();selectedView=null;hiddenColumns.clear();if(m==='My Work')run(e=>loadWork(e));else{mode=m;draw();}});tab.setAttribute('aria-pressed',String(m===mode&&!selectedView));tabs.append(tab);}body.append(tabs);
+  const tabs=make('div','os-v1-views');for(const m of ['Table','Kanban','Timeline','Calendar','Cards','Chart','Gantt','Workload','Pivot','My Work']){const tab=button(m,'os-v1-tab'+(m===mode?' active':''),()=>{chosen.clear();selectedView=null;hiddenColumns.clear();if(m==='My Work')run(e=>loadWork(e));else{mode=m;draw();}});tab.setAttribute('aria-pressed',String(m===mode&&!selectedView));tabs.append(tab);}body.append(tabs);
   const saved=s.saved_views||[],viewBar=make('div','os-v1-controls os-v1-saved-views');viewBar.append(make('span','os-v1-note','Personal views'));
   for(const savedView of saved){const tab=button(savedView.name,'os-v1-tab'+(selectedView===savedView.id?' active':''),()=>{selectedView=savedView.id;mode=savedView.kind;query=savedView.settings.query;filter=savedView.settings.filter;sort=savedView.settings.sort;hiddenColumns=new Set(savedView.settings.hidden);chosen.clear();draw();});tab.setAttribute('aria-pressed',String(selectedView===savedView.id));viewBar.append(tab);}
-  if(!['My Work','Gantt','Workload'].includes(mode)){
+  if(!['My Work','Gantt','Workload','Pivot'].includes(mode)){
    const settings=()=>({query:query.slice(0,120),filter,sort,hidden:[...hiddenColumns].filter(id=>s.columns.some(c=>c.id===id))});
    viewBar.append(button('Save as view','os-v1-secondary',()=>{const name=ask('Personal view name');if(!name)return;run(async e=>{const v=await api('save_view',active,{name,kind:mode,settings:settings()});if(e!==epoch)return;selectedView=v.id;await refresh(e);});}));
    if(selectedView){const current=saved.find(v=>v.id===selectedView);if(current){viewBar.append(button('Update view','os-v1-secondary',()=>mutate('save_view',{view_id:current.id,name:current.name,kind:mode,settings:settings()})),button('Rename view','os-v1-secondary',()=>{const name=ask('View name',current.name);if(name)mutate('save_view',{view_id:current.id,name,kind:mode,settings:settings()});}),button('Archive view','os-v1-secondary',()=>{if(window.confirm('Archive your personal view? Board records will not change.')){selectedView=null;mutate('archive_view',{view_id:current.id});}}));}}
@@ -1014,12 +1062,29 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
    const lanes=make('div','os-v1-kanban');for(const status of statuses){const lane=make('section','os-v1-lane');const laneTitle=make('h3','os-v1-'+statusCss(status),status);laneTitle.style.borderLeft='4px solid '+statusLabelColor(statusCol,status);lane.append(laneTitle);lane.addEventListener('dragover',e=>{if(edit&&drag)e.preventDefault();});lane.addEventListener('drop',e=>{e.preventDefault();if(edit&&drag){const id=drag;drag=null;mutate('set_cell',{item_id:id,column_id:statusCol.id,value:status});}});
    for(const i of visible.filter(i=>stateOf(i)===status)){const card=make('article','os-v1-task-card');card.draggable=edit;card.addEventListener('dragstart',e=>{drag=i.id;e.dataTransfer?.setData('text/plain',i.id);});card.addEventListener('dragend',()=>{drag=null;});card.append(button(i.name,'os-v1-itemlink',()=>itemDetails(i)),make('p','',assignee(i)),make('p','',String(val(i,dueCol)||'No deadline')));if(edit)card.append(select('Connected Kanban status for '+i.name,statuses.map(v=>[v,v]),status,v=>mutate('set_cell',{item_id:i.id,column_id:statusCol.id,value:v})));lane.append(card);}lanes.append(lane);}boardArea.append(lanes);return;
   }
+  if(mode==='Pivot'){
+   const panel=make('section','os-v1-settings-panel');panel.append(make('h3','','Pivot summary'),make('p','os-v1-note','Aggregates the current filtered board. Blank numeric cells are excluded from sums and averages.'));
+   const dims=[['status','Status'],['assignee','Assignee'],['group','Group'],...s.columns.filter(c=>c.kind==='dropdown').map(c=>['column:'+c.id,c.name])];
+   if(!dims.some(([id])=>id===pivotGroup))pivotGroup='status';
+   const nums=s.columns.filter(c=>['number','formula','rating'].includes(c.kind));if(!nums.some(c=>c.id===pivotNumeric))pivotNumeric='';
+   const tools=make('div','os-v1-controls');tools.append(select('Pivot group by',dims,pivotGroup,v=>{pivotGroup=v;draw();}),select('Pivot numeric column',[['','Count only'],...nums.map(c=>[c.id,c.name])],pivotNumeric,v=>{pivotNumeric=v;draw();}));panel.append(tools);
+   const numberCol=nums.find(c=>c.id===pivotNumeric),dimension=i=>pivotGroup==='status'?stateOf(i):pivotGroup==='assignee'?assignee(i):pivotGroup==='group'?(s.groups.find(g=>g.id===i.group_id)?.name||'Unknown group'):String(val(i,s.columns.find(c=>'column:'+c.id===pivotGroup))||'Blank');
+   const rows=pivotSummary(visible.map(i=>({group:dimension(i),done:stateOf(i)==='Done',value:numberCol?val(i,numberCol):null})));
+   const wrap=make('div','table-wrap'),table=make('table','os-v1-table'),head=make('thead'),tr=make('tr');for(const label of ['Group','Items','Done','Completion',...(numberCol?['Sum','Average']:[])])tr.append(make('th','',label));head.append(tr);table.append(head);const tb=make('tbody');for(const row of rows){const line=make('tr');for(const v of [row.group,row.total,row.done,Math.round(row.done/row.total*100)+'%',...(numberCol?[row.numeric?row.sum.toLocaleString():'—',row.numeric?(row.sum/row.numeric).toLocaleString(undefined,{maximumFractionDigits:4}):'—']:[])])line.append(make('td','',String(v)));tb.append(line);}table.append(tb);wrap.append(table);panel.append(wrap);boardArea.append(panel);return;
+  }
   if(mode==='Workload'){
-   const panel=make('section','os-v1-settings-panel');panel.append(make('h3','','Workload by assignee'),make('p','os-v1-note','Item count and dated calendar-day effort by assignee; not actual availability or capacity. Unassigned and free-text names remain separate.'));const counts=new Map();for(const i of visible){const name=assignee(i),r=dateRange(i),stat=counts.get(name)||{items:0,days:0,done:0};stat.items++;if(r)stat.days+=Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1;if(stateOf(i)==='Done')stat.done++;counts.set(name,stat);}for(const [name,stat] of [...counts].sort((a,b)=>b[1].items-a[1].items)){const row=make('div','os-v1-navigation-row');row.append(make('strong','',name),make('span','',stat.items+' items · '+stat.done+' done · '+stat.days+' dated days'));panel.append(row);}if(!counts.size)panel.append(make('p','os-v1-note','No matching items'));boardArea.append(panel);return;
+   const panel=make('section','os-v1-settings-panel');panel.append(make('h3','','Workload by assignee'),make('p','os-v1-note','Item count and dated calendar-day effort by assignee; not actual availability or capacity. Unassigned and free-text names remain separate.'));const counts=new Map();for(const i of visible){const name=assignee(i),r=dateRange(i),stat=counts.get(name)||{items:0,days:0,done:0};stat.items++;if(r)stat.days+=Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1;if(stateOf(i)==='Done')stat.done++;counts.set(name,stat);}for(const [name,stat] of [...counts].sort((a,b)=>b[1].items-a[1].items)){const row=make('div','os-v1-navigation-row');row.append(make('strong','',name),make('span','',stat.items+' items · '+stat.done+' done · '+stat.days+' dated days'));panel.append(row);}if(!counts.size)panel.append(make('p','os-v1-note','No matching items'));
+   const planning=make('section','os-v1-settings-panel');planning.append(make('h3','','Capacity planning'),make('p','os-v1-note','Estimate outstanding workload within a chosen date range. Each dated task consumes one task-day per weekday. Weekends and completed tasks are excluded. Capacity is a shared assumption per displayed assignee, not actual hours, individual availability or holiday calendars.'));
+   if(!capacityStart){capacityStart=new Date().toISOString().slice(0,10);capacityEnd=new Date(Date.parse(capacityStart)+6*PLAN_DAY).toISOString().slice(0,10);}
+   const form=make('form','os-v1-controls'),from=make('input','input'),to=make('input','input'),daily=make('input','input');from.type=to.type='date';from.value=capacityStart;to.value=capacityEnd;daily.type='number';daily.min=1;daily.max=20;daily.step=1;daily.value=String(capacityPerDay);
+   for(const [name,el] of [['Planning start',from],['Planning end',to],['Task-days per weekday',daily]]){el.required=true;el.setAttribute('aria-label',name);const label=make('label','',name);label.append(el);form.append(label);}const apply=make('button','os-v1-primary','Calculate capacity');apply.type='submit';form.append(apply);
+   form.addEventListener('submit',e=>{e.preventDefault();if(from.value>to.value||Date.parse(to.value)-Date.parse(from.value)>365*PLAN_DAY){notice.textContent='Choose an ordered date range of up to 366 days.';return;}capacityStart=from.value;capacityEnd=to.value;capacityPerDay=Number(daily.value);draw();});planning.append(form);
+   const capacity=summarizeCapacity(visible.map(i=>({assignee:assignee(i),range:dateRange(i),done:stateOf(i)==='Done'})),capacityStart,capacityEnd,capacityPerDay);
+   for(const row of capacity){const line=make('div','os-v1-navigation-row');line.append(make('strong','',row.assignee),make('span','',row.items+' tasks · '+row.effort+' / '+row.capacity+' task-days'),make('span',row.utilization>1?'os-v1-schedule-conflict':'os-v1-note',row.utilization===null?'No weekday capacity':Math.round(row.utilization*100)+'%'+(row.utilization>1?' · over capacity':'')));planning.append(line);}if(!capacity.length)planning.append(make('p','os-v1-note','No dated outstanding work in this range.'));panel.append(planning);boardArea.append(panel);return;
   }
   if(mode==='Timeline'||mode==='Calendar'||mode==='Gantt'){
    if(!dueCol&&!timelineCol){boardArea.append(make('p','os-v1-note','Add a date column to enable scheduling.'));return;}
-   const dated=visible.filter(i=>dateRange(i));const schedule=make('div','os-v1-schedule');
+   const dated=visible.filter(i=>dateRange(i));const schedule=make('div','os-v1-schedule');const critical=mode==='Gantt'?analyzeCriticalPath(s.items.map(i=>({id:i.id,range:dateRange(i)})),s.dependencies||[]):null;const cpmRows=new Map((critical?.rows||[]).map(r=>[r.id,r]));
    if(mode==='Calendar'){
     const [yr,mo]=month.split('-').map(Number),first=new Date(Date.UTC(yr,mo-1,1)),last=new Date(Date.UTC(yr,mo,0)).getUTCDate();
     const shift=n=>{month=new Date(Date.UTC(yr,mo-1+n,1)).toISOString().slice(0,7);draw();};
@@ -1028,9 +1093,9 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
     for(let n=1;n<=last;n++){const date=month+'-'+String(n).padStart(2,'0'),cell=make('section','os-v1-calendar-group');cell.append(make('h3','',String(n)));for(const i of dated.filter(i=>dateRange(i).start<=date&&dateRange(i).end>=date))cell.append(button(i.name,'os-v1-itemlink os-v1-'+statusCss(stateOf(i)),()=>itemDetails(i)));grid.append(cell);}schedule.append(grid);
    }else if(dated.length){
     const day=86400000,range=dated.map(i=>{const r=dateRange(i);return {i,start:Date.parse(r.start),due:Date.parse(r.end)};});const min=Math.min(...range.map(r=>r.start)),max=Math.max(min+day*6,...range.map(r=>r.due)),span=max-min+day;schedule.append(make('p','os-v1-note',new Date(min).toISOString().slice(0,10)+' — '+new Date(max).toISOString().slice(0,10)));
-    for(const r of range){const row=make('div','os-v1-timeline-row'),track=make('div','os-v1-timeline-track'),bar=make('span','os-v1-'+statusCss(stateOf(r.i)));bar.style.left=100*(r.start-min)/span+'%';bar.style.width=100*(r.due-r.start+day)/span+'%';bar.title=dateRange(r.i).start+' – '+dateRange(r.i).end;track.append(bar);const title=make('div');title.append(button(r.i.name,'os-v1-itemlink',()=>itemDetails(r.i)));const deps=(s.dependencies||[]).filter(d=>d.item_id===r.i.id);if(deps.length){const labels=deps.map(d=>s.items.find(i=>i.id===d.predecessor_id)?.name||'Unavailable');title.append(make('span','os-v1-note','After: '+labels.join(', ')));if(mode==='Gantt'){const conflicts=deps.filter(d=>{const pred=s.items.find(i=>i.id===d.predecessor_id),pr=pred&&dateRange(pred);return pr&&Date.parse(pr.end)>=r.start;});if(conflicts.length)title.append(make('span','os-v1-schedule-conflict',conflicts.length+' finish-to-start conflict(s)'));}}row.append(title,track);schedule.append(row);}
+    for(const r of range){const row=make('div','os-v1-timeline-row'),track=make('div','os-v1-timeline-track'),bar=make('span','os-v1-'+statusCss(stateOf(r.i)));bar.style.left=100*(r.start-min)/span+'%';bar.style.width=100*(r.due-r.start+day)/span+'%';bar.title=dateRange(r.i).start+' – '+dateRange(r.i).end;track.append(bar);const title=make('div');title.append(button(r.i.name,'os-v1-itemlink',()=>itemDetails(r.i)));const deps=(s.dependencies||[]).filter(d=>d.item_id===r.i.id);if(deps.length){const labels=deps.map(d=>s.items.find(i=>i.id===d.predecessor_id)?.name||'Unavailable');title.append(make('span','os-v1-note','After: '+labels.join(', ')));if(mode==='Gantt'){const conflicts=deps.filter(d=>{const pred=s.items.find(i=>i.id===d.predecessor_id),pr=pred&&dateRange(pred);return pr&&Date.parse(pr.end)>=r.start;});if(conflicts.length)title.append(make('span','os-v1-schedule-conflict',conflicts.length+' finish-to-start conflict(s)'));}}if(mode==='Gantt'&&critical?.ok){const cp=cpmRows.get(r.i.id);if(cp){title.append(make('span',cp.slack===0?'os-v1-critical':'os-v1-note',cp.slack===0?(critical.complete?'Critical path':'Zero float · partial graph'):cp.slack+' days float'));if(cp.slack===0)bar.classList.add('os-v1-critical-bar');}}row.append(title,track);schedule.append(row);}
    }else schedule.append(make('p','os-v1-note','No dated tasks'));
-   if(mode==='Gantt')schedule.prepend(make('p','os-v1-note','Dependency-aware planned bars and finish-to-start conflict warnings. Dates are not automatically changed; critical-path scheduling is not implemented.'));schedule.append(make('p','os-v1-note',(visible.length-dated.length)+' undated items'));boardArea.append(schedule);return;
+   if(mode==='Gantt'){const summary=make('div','os-v1-settings-panel');summary.append(make('h3','','Critical path analysis'),make('p','os-v1-note','Dependency-only calculation for the whole board, using inclusive calendar-day durations. Planned bars still show stored dates. No automatic rescheduling, work calendars or resource constraints.'));if(!critical.ok)summary.append(make('p','os-v1-schedule-conflict',critical.reason));else{summary.append(make('strong','',(critical.complete?'Minimum dependency duration: ':'Partial graph duration: ')+critical.duration+' days'),make('p','os-v1-note',critical.rows.filter(r=>r.slack===0).length+' zero-float dated tasks · '+critical.undated+' undated tasks · '+critical.missing+' unresolved dependency edges'));if(!critical.complete)summary.append(make('p','os-v1-schedule-conflict','Incomplete schedule: missing dates or dependency endpoints prevent definitive critical-path analysis.'));}schedule.prepend(summary);}schedule.append(make('p','os-v1-note',(visible.length-dated.length)+' undated items'));boardArea.append(schedule);return;
   }
   if(mode==='My Work'){
    const panel=make('div','os-v1-schedule'),owner=make('input','input');
