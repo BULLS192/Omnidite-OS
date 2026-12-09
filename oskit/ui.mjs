@@ -246,3 +246,61 @@ export function mountOS(os) {
   });
   render(os);
 }
+
+
+// OS-01 foundation. Only explicit synthetic data; no backup access, storage or network.
+export const foundationBoards=Object.freeze([
+ {id:'delivery-demo',folder:'Operations',name:'Delivery board',groups:[{name:'Planned',items:[['Draft scope','Unassigned','Not started','—'],['Confirm milestones','Unassigned','Working on it','—']]},{name:'In progress',items:[['Review prototype','Unassigned','Working on it','—']]}]},
+ {id:'sales-demo',folder:'Commercial',name:'Pipeline board',groups:[{name:'New opportunities',items:[['Example prospect','Unassigned','Not started','—']]}]}
+]);
+export function foundationRows(board,query=''){
+ const q=String(query).trim().toLowerCase();
+ return board.groups.map(g=>({name:g.name,items:g.items.filter(row=>!q||row.some(cell=>cell.toLowerCase().includes(q)))})).filter(g=>g.items.length);
+}
+export function mountFoundation(){
+ const main=document.querySelector('.shell main'),sidebar=document.querySelector('.sidebar'),nav=sidebar?.querySelector('nav');
+ if(!main||!nav||document.getElementById('os-v1-board'))return;
+ document.body.classList.add('os-v1');
+ const make=(tag,cls,txt)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(txt)el.textContent=txt;return el;};
+ const toggle=make('button','btn os-v1-toggle','Navigation');toggle.type='button';toggle.setAttribute('aria-controls','os-v1-sidebar');toggle.setAttribute('aria-expanded','true');sidebar.id='os-v1-sidebar';
+ main.querySelector('.topbar')?.prepend(toggle);
+ toggle.addEventListener('click',()=>{const collapsed=document.body.classList.toggle('os-v1-collapsed');toggle.setAttribute('aria-expanded',String(!collapsed));});
+ const label=make('div','os-v1-navlabel','WORK MANAGEMENT · PREVIEW');nav.append(label);
+ const tree=make('div','os-v1-tree');nav.append(tree);
+ const boardView=make('section','view os-v1-work');boardView.id='os-v1-board';
+ const archiveView=make('section','view os-v1-work');archiveView.id='os-v1-archive';
+ main.append(boardView,archiveView);
+ let selected=foundationBoards[0],query='';
+ const selectView=(id,title)=>{window.navigate(id);document.getElementById('title').textContent=title;};
+ const heading=make('h2','','Workspaces / '+selected.name),notice=make('p','os-v1-note','Synthetic demonstration only. Live board access and editing are not connected. No private data is loaded.');
+ const search=make('input','input');search.type='search';search.placeholder='Search example items';search.setAttribute('aria-label','Search example items');
+ const groups=make('div','os-v1-groups');groups.setAttribute('aria-live','polite');
+ boardView.append(heading,notice,search,groups);
+ function renderBoard(){
+   heading.textContent='Demo workspace / '+selected.folder+' / '+selected.name;
+   groups.replaceChildren();
+   for(const g of foundationRows(selected,query)){
+     const section=make('article','os-v1-group');section.append(make('h3','',g.name));
+     const wrap=make('div','table-wrap'),table=make('table','os-v1-table'),head=make('thead'),tr=make('tr');
+     for(const h of ['Item','Owner','Status','Due date']){const th=make('th','',h);th.scope='col';tr.append(th);}
+     head.append(tr);table.append(head);const body=make('tbody');
+     for(const row of g.items){const r=make('tr');row.forEach((v,i)=>{const cell=make('td','',v);if(i===2)cell.className=v==='Working on it'?'os-v1-working':'os-v1-idle';r.append(cell);});body.append(r);}
+     table.append(body);wrap.append(table);section.append(wrap);groups.append(section);
+   }
+   if(!groups.children.length)groups.append(make('p','os-v1-note','No example items match.'));
+ }
+ search.addEventListener('input',()=>{query=search.value;renderBoard();});
+ const workspace=make('details','os-v1-workspace');workspace.open=true;workspace.append(make('summary','','Demo workspace'));
+ for(const b of foundationBoards){
+   const folder=make('details','os-v1-folder');folder.open=true;folder.append(make('summary','',b.folder));
+   const btn=make('button','nav os-v1-boardlink',b.name);btn.type='button';btn.dataset.view=boardView.id;
+   btn.addEventListener('click',e=>{e.stopPropagation();selected=b;query='';search.value='';renderBoard();selectView(boardView.id,b.name);tree.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n===btn));});folder.append(btn);workspace.append(folder);
+ }
+ tree.append(workspace);
+ const archive=make('button','nav','Archive vault');archive.type='button';archive.dataset.view=archiveView.id;
+ archive.addEventListener('click',e=>{e.stopPropagation();selectView(archiveView.id,'Archive vault');archive.classList.add('active');});tree.append(archive);
+ archiveView.append(make('h2','','Archive vault'),make('p','os-v1-note','Not connected. Monday.com backups remain private and have not been imported.'),make('p','','Archive browsing and selective restoration require OS-04 acceptance.'));
+ const mobile=main.querySelector('.os-mobile-tabs');
+ if(mobile){for(const [label,id] of [['Boards',boardView.id],['Archive',archiveView.id]]){const b=make('button','',label);b.type='button';b.addEventListener('click',e=>{e.stopPropagation();selectView(id,id===boardView.id?selected.name:'Archive vault');});mobile.append(b);}}
+ renderBoard();
+}
