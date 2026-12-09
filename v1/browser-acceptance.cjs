@@ -50,6 +50,31 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await page.getByRole('button',{name:'My Work',exact:true}).click();
   await page.getByRole('textbox',{name:'Filter assignee'}).fill('Engineering');
   await page.locator('.os-v1-schedule-row').first().waitFor();
+
+  await page.locator('.sidebar nav').getByRole('button',{name:/Archive vault/}).click();
+  const archive=page.locator('#os-v1-archive');
+  const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'os-archive-fixture-'));
+  try{
+   const folder=path.join(tmp,'active_boards','123');await fs.mkdir(folder,{recursive:true});
+   for(const [name,data] of Object.entries({
+     metadata:{id:'123',name:'Local archive fixture',groups:[{id:'g',title:'Group'}],columns:[{id:'st',title:'Status',type:'status'}],views:[]},
+     items:[{id:'1',name:'Private local fixture item',group:{id:'g'},column_values:[{id:'st',text:'Done'}]}],
+     updates:[{id:'u',item_id:'1',body:'<img src=x onerror=alert(1)>'}],
+     complete:{id:'123',items:1,updates:1}
+   }))await fs.writeFile(path.join(folder,name+'.json'),JSON.stringify(data));
+   const calls=[];const onReq=req=>{if(req.method()!=='GET')calls.push(req.url());};page.on('request',onReq);
+   await archive.getByLabel('Select local Monday backup folder').setInputFiles(tmp);
+   await archive.getByRole('button',{name:'Open local board Local archive fixture 123'}).click();
+   await archive.getByRole('button',{name:'Private local fixture item',exact:true}).click();
+   await archive.getByText('<img src=x onerror=alert(1)>',{exact:true}).waitFor();
+   assert.equal(await archive.locator('.os-v1-archive-updates img').count(),0);
+   assert.equal(await page.evaluate(()=>Object.values(localStorage).some(v=>v.includes('Private local fixture item'))),false);
+   assert.deepEqual(calls,[]);
+   await archive.getByRole('button',{name:'Clear local archive'}).click();
+   assert.equal(await archive.getByRole('button',{name:'Private local fixture item',exact:true}).count(),0);
+   page.off('request',onReq);
+  }finally{await fs.rm(tmp,{recursive:true,force:true});}
   assert.deepEqual(errors,[]);
   const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await mobile.goto('http://127.0.0.1:8788/');
