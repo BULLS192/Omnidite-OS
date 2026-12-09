@@ -1,5 +1,5 @@
 /* Offline static shell only. Records are stored by the OS Core separately. */
-const CACHE='omnidite-os-shell-v1-os035-documents-forms-inbox';
+const CACHE='omnidite-os-shell-v1-os035-automation-dashboards';
 const FILES=[
   '/', '/index.html', '/styles.css', '/seed.js', '/app.js',
   '/oskit/ui.css','/oskit/access.css','/oskit/boot.mjs',
