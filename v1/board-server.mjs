@@ -19,6 +19,7 @@ export function boardHandler(request){
  if(typeof request!=='function')throw Error('Missing board service');
  return async(req,res)=>{
  const send=(status,v)=>{if(res.destroyed)return;res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(v));};
+ if(req.url==='/api/v1/board-health'&&req.method==='GET')return send(200,{service:'omnidite-os-board-v1',configured:true});
  if(req.url!==BOARD_PATH)return send(404,{error:'Unavailable'});
  if(req.method!=='POST')return send(405,{error:'Method not allowed'});
  const m=/^Bearer ([A-Za-z0-9_-]{43,128})$/.exec(req.headers.authorization||'');
