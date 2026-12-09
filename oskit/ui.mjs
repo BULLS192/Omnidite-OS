@@ -750,7 +750,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  const notice=make('p','os-v1-note');notice.setAttribute('role','status');
  const body=make('div','os-v1-connected-content');view.append(header,form,loginForm,notice,body);
  let api=null,ctx=null,active=null,snapshot=null,busy=false,sessionActive=false,epoch=0,mode='Table',query='',filter='',sort='Position',month=new Date().toISOString().slice(0,7);let drag=null,workRows=[],workMore=false;const chosen=new Set();
- let panelMode='boards',profile=null,teams=[],templates=[],inbox=[],dashboards=[],dashboardData=null,directory=null,navData={favorites:[],recent:[]},searchTerm='',searchResults=null,pendingItem=null;const closedGroups=new Set(),closedItems=new Set();let selectedView=null,hiddenColumns=new Set(),pivotGroup='status',pivotNumeric='',capacityStart='',capacityEnd='',capacityPerDay=1;
+ let panelMode='boards',profile=null,teams=[],templates=[],inbox=[],dashboards=[],dashboardData=null,directory=null,navData={favorites:[],recent:[]},searchTerm='',searchResults=null,pendingItem=null;const closedGroups=new Set(),closedItems=new Set();let selectedView=null,hiddenColumns=new Set(),pivotGroup='status',pivotNumeric='',capacityStart='',capacityEnd='',capacityPerDay=1,onlyMine=false;
  const cloudMenu=make('div','os-v1-cloud-menu');cloudMenu.hidden=true;
  const localSandbox=make('details','os-v1-local-sandbox');localSandbox.hidden=true;localSandbox.append(make('summary','','Local sandbox · not synced'));
  const link=button('◈  Connected boards','nav',e=>{e.stopPropagation();panelMode='boards';go(view.id,'Connected boards');if(ctx)draw();});link.dataset.view=view.id;tree.append(link,cloudMenu,localSandbox);
@@ -771,7 +771,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  function leaveCloud(){localSandbox.before(pilotWorkspace);localSandbox.hidden=true;cloudMenu.hidden=true;cloudMenu.replaceChildren();header.hidden=false;appearance.setCallbacks();appearance.setProfile(null);profile=null;teams=[];templates=[];inbox=[];dashboards=[];dashboardData=null;directory=null;panelMode='boards';navData={favorites:[],recent:[]};searchTerm='';searchResults=null;pendingItem=null;closedFolders.clear();closedGroups.clear();closedItems.clear();selectedView=null;hiddenColumns.clear();}
  const closedFolders=new Set();
  const ask=(label,initial='')=>window.prompt(label,initial)?.trim()||null;
- function resetLocal(){leaveCloud();sessionActive=false;workRows=[];workMore=false;chosen.clear();mode='Table';query='';filter='';epoch++;api=null;ctx=null;active=null;snapshot=null;body.replaceChildren();form.hidden=false;credential.value='';password.value='';loginMode(false);notice.textContent='Disconnected.';}
+ function resetLocal(){leaveCloud();sessionActive=false;onlyMine=false;workRows=[];workMore=false;chosen.clear();mode='Table';query='';filter='';epoch++;api=null;ctx=null;active=null;snapshot=null;body.replaceChildren();form.hidden=false;credential.value='';password.value='';loginMode(false);notice.textContent='Disconnected.';}
  async function reset(){if(busy)return;if(sessionActive){try{await api('auth_logout');}catch(err){notice.textContent='Could not sign out securely. Reconnect to the service and retry.';return;}}resetLocal();}
  async function run(fn){if(busy)return;const e=epoch;busy=true;appearance.setBusy(true);notice.textContent='Working…';try{await fn(e);if(e===epoch)notice.textContent='Connected · database-backed records';}catch(err){if(e===epoch)notice.textContent=err.message;}finally{busy=false;appearance.setBusy(false);}}
  async function loadWork(e,append=false){const after=append?workRows.at(-1):null;const page=await api('work_items',null,after?{after_board:after.board_id,after_item:after.id}:{});if(e!==epoch)return;workRows=append?[...workRows,...page.items]:page.items;workMore=page.has_more===true;mode='My Work';draw();}
@@ -1003,12 +1003,17 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   const visible=s.items.filter(filtered).sort(order);
   const visibleIds=new Set(visible.map(i=>i.id));for(const i of visible){let p=i.parent_id;const seen=new Set();while(p&&!seen.has(p)){seen.add(p);visibleIds.add(p);p=s.items.find(x=>x.id===p)?.parent_id;}}
   const tabs=make('div','os-v1-views');for(const m of ['Table','Kanban','Timeline','Calendar','Cards','Chart','Gantt','Workload','Pivot','My Work']){const tab=button(m,'os-v1-tab'+(m===mode?' active':''),()=>{chosen.clear();selectedView=null;hiddenColumns.clear();if(m==='My Work')run(e=>loadWork(e));else{mode=m;draw();}});tab.setAttribute('aria-pressed',String(m===mode&&!selectedView));tabs.append(tab);}body.append(tabs);
-  const saved=s.saved_views||[],viewBar=make('div','os-v1-controls os-v1-saved-views');viewBar.append(make('span','os-v1-note','Personal views'));
-  for(const savedView of saved){const tab=button(savedView.name,'os-v1-tab'+(selectedView===savedView.id?' active':''),()=>{selectedView=savedView.id;mode=savedView.kind;query=savedView.settings.query;filter=savedView.settings.filter;sort=savedView.settings.sort;hiddenColumns=new Set(savedView.settings.hidden);chosen.clear();draw();});tab.setAttribute('aria-pressed',String(selectedView===savedView.id));viewBar.append(tab);}
-  if(!['My Work','Gantt','Workload','Pivot'].includes(mode)){
+  const saved=s.saved_views||[],shared=s.shared_views||[],viewBar=make('div','os-v1-controls os-v1-saved-views');viewBar.append(make('span','os-v1-note','Personal views'));
+  function openSaved(v){selectedView=v.id;mode=v.kind;query=v.settings.query;filter=v.settings.filter;sort=v.settings.sort;hiddenColumns=new Set(v.settings.hidden);if(mode==='Pivot'){pivotGroup=v.settings.pivot_group||'status';pivotNumeric=v.settings.pivot_numeric||'';}if(mode==='Workload'){capacityStart=v.settings.capacity_start||'';capacityEnd=v.settings.capacity_end||'';capacityPerDay=v.settings.capacity_per_day||1;}chosen.clear();draw();}
+  for(const savedView of saved){const tab=button(savedView.name,'os-v1-tab'+(selectedView===savedView.id?' active':''),()=>openSaved(savedView));tab.setAttribute('aria-pressed',String(selectedView===savedView.id));viewBar.append(tab);}
+  viewBar.append(make('span','os-v1-note','Shared views'));
+  for(const v of shared){const tab=button(v.name,'os-v1-tab'+(selectedView===v.id?' active':''),()=>openSaved(v));tab.setAttribute('aria-pressed',String(selectedView===v.id));viewBar.append(tab);}
+  if(mode!=='My Work'){
    const settings=()=>({query:query.slice(0,120),filter,sort,hidden:[...hiddenColumns].filter(id=>s.columns.some(c=>c.id===id))});
-   viewBar.append(button('Save as view','os-v1-secondary',()=>{const name=ask('Personal view name');if(!name)return;run(async e=>{const v=await api('save_view',active,{name,kind:mode,settings:settings()});if(e!==epoch)return;selectedView=v.id;await refresh(e);});}));
-   if(selectedView){const current=saved.find(v=>v.id===selectedView);if(current){viewBar.append(button('Update view','os-v1-secondary',()=>mutate('save_view',{view_id:current.id,name:current.name,kind:mode,settings:settings()})),button('Rename view','os-v1-secondary',()=>{const name=ask('View name',current.name);if(name)mutate('save_view',{view_id:current.id,name,kind:mode,settings:settings()});}),button('Archive view','os-v1-secondary',()=>{if(window.confirm('Archive your personal view? Board records will not change.')){selectedView=null;mutate('archive_view',{view_id:current.id});}}));}}
+   const sharedSettings=()=>({...settings(),...(mode==='Pivot'?{pivot_group:pivotGroup,pivot_numeric:pivotNumeric}:{}),...(mode==='Workload'&&capacityStart&&capacityEnd?{capacity_start:capacityStart,capacity_end:capacityEnd,capacity_per_day:capacityPerDay}:{})});
+   if(!['Gantt','Workload','Pivot'].includes(mode))viewBar.append(button('Save as view','os-v1-secondary',()=>{const name=ask('Personal view name');if(!name)return;run(async e=>{const v=await api('save_view',active,{name,kind:mode,settings:settings()});if(e!==epoch)return;selectedView=v.id;await refresh(e);});}));
+   if(ctx.role==='owner')viewBar.append(button('Save shared view','os-v1-secondary',()=>{const name=ask('Shared view name');if(!name||!window.confirm('Share these view settings with everyone who has access to this board?'))return;run(async e=>{const v=await api('shared_view_save',active,{name,kind:mode,settings:sharedSettings()});if(e!==epoch)return;selectedView=v.id;await refresh(e);});}));
+   if(selectedView){const current=saved.find(v=>v.id===selectedView)||shared.find(v=>v.id===selectedView);if(current){const isShared=shared.some(v=>v.id===current.id),canChange=!isShared||ctx.role==='owner',op=isShared?'shared_view_save':'save_view',archive=isShared?'shared_view_archive':'archive_view',config=isShared?sharedSettings:settings;if(canChange)viewBar.append(button('Update view','os-v1-secondary',()=>mutate(op,{view_id:current.id,name:current.name,kind:mode,settings:config()})),button('Rename view','os-v1-secondary',()=>{const name=ask('View name',current.name);if(name)mutate(op,{view_id:current.id,name,kind:mode,settings:config()});}),button('Archive view','os-v1-secondary',()=>{if(window.confirm('Archive this '+(isShared?'shared':'personal')+' view? Board records will not change.')){selectedView=null;mutate(archive,{view_id:current.id});}}));}}
    if(mode==='Table')viewBar.append(button('Choose columns','os-v1-secondary',()=>{const panel=editorPanel('Visible columns');panel.append(make('p','os-v1-note','Presentation only. Hiding columns is not an access restriction. Save your personal view to keep these choices.'));for(const c of s.columns){const label=make('label','os-v1-controls'),check=make('input');check.type='checkbox';check.checked=!hiddenColumns.has(c.id);check.setAttribute('aria-label','Show '+c.name);check.addEventListener('change',()=>{if(check.checked)hiddenColumns.delete(c.id);else hiddenColumns.add(c.id);});label.append(check,make('span','',c.name));panel.append(label);}panel.append(button('Apply columns','os-v1-primary',()=>draw()));}));
   }body.append(viewBar);
   const toolbar=make('div','os-v1-controls');
@@ -1100,7 +1105,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   if(mode==='My Work'){
    const panel=make('div','os-v1-schedule'),owner=make('input','input');
    owner.placeholder='Filter assignee';owner.setAttribute('aria-label','Connected assignee filter');
-   panel.append(make('p','os-v1-note','Workspace-wide assigned items · authorized boards only · '+workRows.length+' loaded'+(workMore?' (more available)':'')),owner);
+   const mine=make('input');mine.type='checkbox';mine.checked=onlyMine;mine.setAttribute('aria-label','Assigned to me');const mineLabel=make('label','os-v1-controls','Assigned to me (member or team)');mineLabel.prepend(mine);panel.append(make('p','os-v1-note','Workspace-wide items · authorized boards only · '+workRows.length+' loaded'+(workMore?' (more available)':'')+'. Assignment filter applies to loaded pages.'),owner,mineLabel);
    const list=make('div');panel.append(list);
    function show(){
     list.replaceChildren();
@@ -1108,7 +1113,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
      const matchesOwner=String(i.owner||'Unassigned').toLowerCase().includes(owner.value.toLowerCase());
      const matchesStatus=!filter||(i.status||'Not started')===filter;
      const matchesSearch=!query||[i.name,i.board_name,i.owner].some(v=>String(v||'').toLowerCase().includes(query.toLowerCase()));
-     return matchesOwner&&matchesStatus&&matchesSearch;
+     return matchesOwner&&matchesStatus&&matchesSearch&&(!onlyMine||i.assigned_to_me===true);
     });
     for(const i of matches){
      const row=make('div','os-v1-schedule-row');
@@ -1119,11 +1124,11 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
        if(target.dataset.connectedItem===i.id){target.click();break;}
       }
      }));
-     row.append(open,make('span','',i.board_name),make('span','',String(i.owner||'Unassigned')),make('span','',String(i.status||'Not started')+' · '+String(i.due_date||'No deadline')));
+     row.append(open,make('span','',i.board_name),make('span','',String(i.assigned_to_me?'Assigned to me':i.owner||'Unassigned')),make('span','',String(i.status||'Not started')+' · '+String(i.due_date||'No deadline')));
      list.append(row);
     }
    }
-   owner.addEventListener('input',show);show();
+   owner.addEventListener('input',show);mine.addEventListener('change',()=>{onlyMine=mine.checked;show();});show();
    if(workMore)panel.append(button('Load more items','os-v1-secondary',()=>run(e=>loadWork(e,true))));
    boardArea.append(panel);return;
   }
