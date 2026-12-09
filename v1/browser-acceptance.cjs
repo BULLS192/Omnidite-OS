@@ -1,0 +1,50 @@
+const assert=require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
+(async()=>{
+ const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:'8788'},stdio:'ignore'});
+ let browser;
+ try{
+  for(let n=0;n<30;n++){try{if((await fetch('http://127.0.0.1:8788/')).ok)break;}catch{}await new Promise(r=>setTimeout(r,300));}
+  browser=await chromium.launch({headless:true});
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+  await page.goto('http://127.0.0.1:8788/');
+  await page.getByRole('heading',{name:'Portfolio execution',exact:true}).waitFor();
+  assert.equal(await page.locator('#os-v1-board tbody tr').count(),7);
+  await page.getByRole('searchbox',{name:'Search items'}).fill('roadmap');
+  assert.equal(await page.locator('#os-v1-board tbody tr').count(),1);
+  await page.getByRole('searchbox',{name:'Search items'}).fill('');
+  await page.getByRole('button',{name:'+ New item',exact:true}).click();
+  await page.getByRole('textbox',{name:'Item name',exact:true}).fill('Browser fixture task');
+  await page.getByRole('textbox',{name:'Item name',exact:true}).press('Tab');
+  await page.getByRole('textbox',{name:'New subitem'}).fill('Fixture subitem');
+  await page.getByRole('button',{name:'Add subitem'}).click();
+  await page.getByText('Fixture subitem',{exact:true}).waitFor();
+  await page.getByRole('textbox',{name:'Write an update'}).fill('Fixture update');
+  await page.getByRole('button',{name:'Post update'}).click();
+  await page.getByText('Fixture update',{exact:true}).waitFor();
+  await page.locator('.os-v1-detail-head button').click();
+  await page.getByRole('button',{name:/Kanban/}).click();
+  await page.locator('.os-v1-task-card').filter({hasText:'Browser fixture task'}).waitFor();
+  await page.getByRole('combobox',{name:'Change status for Browser fixture task'}).selectOption('Done');
+  await page.locator('.os-v1-lane').filter({has:page.getByRole('heading',{name:'Done',exact:true})}).getByRole('button',{name:'Browser fixture task'}).waitFor();
+  await page.locator('.sidebar nav').getByRole('button',{name:'Portfolio',exact:true}).click();
+  await page.locator('#portfolio.active').waitFor();
+  await page.locator('.sidebar nav').getByRole('button',{name:/Sales pipeline/}).click();
+  await page.getByRole('heading',{name:'Sales pipeline',exact:true}).waitFor();
+  await page.reload();
+  await page.getByRole('heading',{name:'Portfolio execution',exact:true}).waitFor();
+  assert.equal(await page.locator('#os-v1-board tbody tr').count(),7);
+  assert.deepEqual(errors,[]);
+  const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await mobile.goto('http://127.0.0.1:8788/');
+  await mobile.getByRole('heading',{name:'Portfolio execution',exact:true}).waitFor();
+  assert.equal(await mobile.locator('.sidebar').isVisible(),false);
+  await mobile.getByRole('button',{name:'Toggle workspace navigation'}).click();
+  await mobile.locator('.sidebar').getByRole('button',{name:/Sales pipeline/}).click();
+  await mobile.getByRole('heading',{name:'Sales pipeline',exact:true}).waitFor();
+  assert.equal(await mobile.locator('.sidebar').isVisible(),false);
+  console.log('Desktop and mobile isolated browser fixtures passed');
+ }finally{if(browser)await browser.close();server.kill();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
