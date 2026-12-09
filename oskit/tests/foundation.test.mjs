@@ -103,3 +103,24 @@ test('reference copy preserves parent ordering, rejects missing mappings and nev
  assert.throws(()=>buildArchiveReference(entry,{...data,items:[{...parent,parent_item:{id:'2'}},child]}),/cycle/);
  assert.throws(()=>buildArchiveReference(entry,{...data,items:[{...parent,column_values:[{id:'unknown',text:'x'}]}]}),/Unmapped/);
 });
+
+test('critical path calculates longest dependency chain, float and incomplete or cyclic graphs',async()=>{
+ const {analyzeCriticalPath}=await import('../ui.mjs');
+ const task=(id,end)=>({id,range:{start:'2026-12-01',end:'2026-12-'+String(end).padStart(2,'0')}});
+ const tasks=[task('a',3),task('b',4),task('c',2),task('d',2)];
+ const deps=[{predecessor_id:'a',item_id:'b'},{predecessor_id:'b',item_id:'d'},{predecessor_id:'c',item_id:'d'}];
+ const x=analyzeCriticalPath(tasks,deps);assert.equal(x.complete,true);assert.equal(x.duration,9);
+ assert.deepEqual(x.rows.filter(r=>r.slack===0).map(r=>r.id),['a','b','d']);assert.equal(x.rows.find(r=>r.id==='c').slack,5);
+ assert.equal(analyzeCriticalPath([...tasks,{id:'e',range:null}],deps).complete,false);
+ assert.equal(analyzeCriticalPath(tasks,[...deps,{predecessor_id:'d',item_id:'a'}]).ok,false);
+ assert.equal(analyzeCriticalPath(tasks,[...deps,{predecessor_id:'unknown',item_id:'a'}]).missing,1);
+});
+test('capacity clips ranges, excludes completed tasks and weekends; pivot skips blank numbers',async()=>{
+ const {weekdaysInRange,summarizeCapacity,pivotSummary}=await import('../ui.mjs');
+ assert.equal(weekdaysInRange('2026-12-04','2026-12-07'),2);
+ assert.equal(weekdaysInRange('2026-12-05','2026-12-06'),0);
+ assert.equal(weekdaysInRange('2026-12-07','2026-12-13'),5);
+ const rows=[{assignee:'A',range:{start:'2026-12-01',end:'2026-12-09'}},{assignee:'A',range:{start:'2026-12-07',end:'2026-12-11'}},{assignee:'A',done:true,range:{start:'2026-12-07',end:'2026-12-11'}}];
+ assert.deepEqual(summarizeCapacity(rows,'2026-12-07','2026-12-13',1),[{assignee:'A',items:2,effort:8,capacity:5,utilization:1.6}]);
+ assert.deepEqual(pivotSummary([{group:'A',done:true,value:0},{group:'A',value:10},{group:'A',value:''}]),[{group:'A',total:3,done:1,sum:10,numeric:2}]);
+});
