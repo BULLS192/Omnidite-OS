@@ -42,3 +42,43 @@
   #oskit-shell .os-kpis{grid-template-columns:1fr 1fr}
   #oskit-dialog .os-form-grid{grid-template-columns:1fr}
 }
+
+/* V1 shell: preserve legacy DOM and dialogs; no remote fonts or dependencies. */
+body.os-v1 .shell{grid-template-columns:260px minmax(0,1fr);min-height:100dvh;height:100dvh;overflow:hidden}
+body.os-v1 .sidebar{height:100dvh;position:relative;padding:16px 12px;overflow:auto}
+body.os-v1 .sidebar nav{flex:1;min-height:0;overflow:auto}
+body.os-v1 .sidebar .brand div:last-child,body.os-v1 .sidebar .nav{font-size:13px}
+body.os-v1 .sidebar .nav::first-letter{font-size:inherit}
+body.os-v1 .shell main{min-width:0;overflow:auto;padding:0 22px 32px;background:#f5f7fb}
+body.os-v1 .topbar{position:sticky;top:0;z-index:12;background:#f5f7fb;min-height:76px;padding:12px 0;flex-wrap:wrap}
+body.os-v1 .topbar>div:first-of-type{margin-right:auto}
+body.os-v1 .topbar h1{font-size:23px}
+body.os-v1 .os-v1-toggle{flex:none}
+body.os-v1 .os-v1-navlabel{color:#aabdd3;font-size:10px;font-weight:700;letter-spacing:.08em;padding:20px 8px 8px}
+body.os-v1 .os-v1-tree details{margin:5px 0}
+body.os-v1 .os-v1-tree summary{cursor:pointer;padding:7px;color:#e0e9f5;font-size:13px}
+body.os-v1 .os-v1-folder{margin-left:12px!important}
+body.os-v1 .os-v1-boardlink{padding-left:22px}
+body.os-v1 .os-v1-work{background:#fff;border:1px solid #dce4ee;border-radius:10px;padding:22px;min-height:calc(100dvh - 120px)}
+body.os-v1 .os-v1-work h2{font-size:22px;margin:0 0 12px}
+body.os-v1 .os-v1-note{color:#53657a;font-size:13px;line-height:1.5}
+body.os-v1 .os-v1-work input{max-width:360px;margin:8px 0 16px}
+body.os-v1 .os-v1-group{margin:16px 0 26px}
+body.os-v1 .os-v1-group h3{font-size:16px;color:#245d87;margin:0 0 8px}
+body.os-v1 .os-v1-table{min-width:560px;border-left:4px solid #4786b5}
+body.os-v1 .os-v1-table td{border:1px solid #e0e6ee;vertical-align:middle}
+body.os-v1 .os-v1-table td:first-child{min-width:200px;font-weight:650}
+body.os-v1 .os-v1-working{background:#fff1cf;color:#684800}
+body.os-v1 .os-v1-idle{background:#e9eef5;color:#415166}
+body.os-v1.os-v1-collapsed .shell{grid-template-columns:minmax(0,1fr)}
+body.os-v1.os-v1-collapsed .sidebar{display:none}
+body.os-v1 :focus-visible{outline:2px solid #4e93de;outline-offset:2px}
+@media(max-width:700px){
+ body.os-v1 .shell{grid-template-columns:minmax(0,1fr)}
+ body.os-v1 .sidebar{display:block;position:fixed;left:0;top:0;width:min(78vw,260px);z-index:20;box-shadow:8px 0 24px #0b1f3340}
+ body.os-v1 .shell main{padding:0 12px 20px}
+ body.os-v1 .topbar{position:relative;min-height:62px}
+ body.os-v1 .topbar .actions{display:flex;justify-content:flex-start}
+ body.os-v1 .os-mobile-tabs{position:static}
+ body.os-v1 .os-v1-work{padding:12px}
+}
