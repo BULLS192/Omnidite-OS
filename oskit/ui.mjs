@@ -262,7 +262,7 @@ export function mountFoundation(){
  if(!main||!nav||document.getElementById('os-v1-board'))return;
  document.body.classList.add('os-v1');
  const make=(tag,cls,txt)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(txt)el.textContent=txt;return el;};
- const toggle=make('button','btn os-v1-toggle','Navigation');toggle.type='button';toggle.setAttribute('aria-controls','os-v1-sidebar');toggle.setAttribute('aria-expanded','true');sidebar.id='os-v1-sidebar';
+ const toggle=make('button','btn os-v1-toggle','Navigation');toggle.type='button';toggle.setAttribute('aria-controls','os-v1-sidebar');toggle.setAttribute('aria-expanded','true');if(window.matchMedia('(max-width:700px)').matches){document.body.classList.add('os-v1-collapsed');toggle.setAttribute('aria-expanded','false');}sidebar.id='os-v1-sidebar';
  main.querySelector('.topbar')?.prepend(toggle);
  toggle.addEventListener('click',()=>{const collapsed=document.body.classList.toggle('os-v1-collapsed');toggle.setAttribute('aria-expanded',String(!collapsed));});
  const label=make('div','os-v1-navlabel','WORK MANAGEMENT · PREVIEW');nav.append(label);
@@ -271,7 +271,7 @@ export function mountFoundation(){
  const archiveView=make('section','view os-v1-work');archiveView.id='os-v1-archive';
  main.append(boardView,archiveView);
  let selected=foundationBoards[0],query='';
- const selectView=(id,title)=>{window.navigate(id);document.getElementById('title').textContent=title;};
+ const selectView=(id,title)=>{window.navigate(id);document.getElementById('title').textContent=title;if(window.matchMedia('(max-width:700px)').matches){document.body.classList.add('os-v1-collapsed');toggle.setAttribute('aria-expanded','false');}};
  const heading=make('h2','','Workspaces / '+selected.name),notice=make('p','os-v1-note','Synthetic demonstration only. Live board access and editing are not connected. No private data is loaded.');
  const search=make('input','input');search.type='search';search.placeholder='Search example items';search.setAttribute('aria-label','Search example items');
  const groups=make('div','os-v1-groups');groups.setAttribute('aria-live','polite');
@@ -300,6 +300,7 @@ export function mountFoundation(){
  const archive=make('button','nav','Archive vault');archive.type='button';archive.dataset.view=archiveView.id;
  archive.addEventListener('click',e=>{e.stopPropagation();selectView(archiveView.id,'Archive vault');archive.classList.add('active');});tree.append(archive);
  archiveView.append(make('h2','','Archive vault'),make('p','os-v1-note','Not connected. Monday.com backups remain private and have not been imported.'),make('p','','Archive browsing and selective restoration require OS-04 acceptance.'));
+ nav.addEventListener('click',e=>{if(e.target.closest('[data-view]')&&window.matchMedia('(max-width:700px)').matches){document.body.classList.add('os-v1-collapsed');toggle.setAttribute('aria-expanded','false');}});
  const mobile=main.querySelector('.os-mobile-tabs');
  if(mobile){for(const [label,id] of [['Boards',boardView.id],['Archive',archiveView.id]]){const b=make('button','',label);b.type='button';b.addEventListener('click',e=>{e.stopPropagation();selectView(id,id===boardView.id?selected.name:'Archive vault');});mobile.append(b);}}
  renderBoard();
