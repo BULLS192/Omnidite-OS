@@ -127,7 +127,7 @@ GRANT CREATE ON SCHEMA os_v1 TO os_v1_executor;
 ALTER FUNCTION os_v1.board_request_v14(text,uuid,uuid,uuid,text,jsonb) OWNER TO os_v1_executor;
 REVOKE ALL ON FUNCTION os_v1.board_request_v14(text,uuid,uuid,uuid,text,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION os_v1.board_request_v14(text,uuid,uuid,uuid,text,jsonb) TO os_v1_api;
-CREATE OR REPLACE FUNCTION os_v1.organization_request(token_digest text,w uuid,d uuid,b uuid,op text,p jsonb,cookie_mode boolean,configured_home uuid,configured_dataset uuid)
+CREATE FUNCTION os_v1.organization_request_v2(token_digest text,w uuid,d uuid,b uuid,op text,p jsonb,cookie_mode boolean,configured_home uuid,configured_dataset uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE home_w uuid;home_d uuid;actor text;home_role text;tenant uuid;expiry timestamptz;scope_key text;target uuid;target_d uuid;target_name text;spaces jsonb;new_w uuid;new_d uuid;
 BEGIN
@@ -200,5 +200,8 @@ BEGIN
  RETURN os_v1.board_request_v14(scope_key,w,d,b,op,p);
 END $$;
 
+ALTER FUNCTION os_v1.organization_request_v2(text,uuid,uuid,uuid,text,jsonb,boolean,uuid,uuid) OWNER TO os_v1_executor;
+REVOKE ALL ON FUNCTION os_v1.organization_request_v2(text,uuid,uuid,uuid,text,jsonb,boolean,uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION os_v1.organization_request_v2(text,uuid,uuid,uuid,text,jsonb,boolean,uuid,uuid) TO os_v1_api;
 REVOKE CREATE ON SCHEMA os_v1 FROM os_v1_executor;
 COMMIT;
