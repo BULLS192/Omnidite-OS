@@ -294,3 +294,5 @@ body.os-v1 .os-v1-dashboard-metrics{display:grid;grid-template-columns:repeat(au
 body.os-v1 .os-v1-dashboard-summary{margin-top:20px}
 
 body.os-v1 .os-v1-critical{display:block;color:#dc3f61;font-weight:700;font-size:12px}body.os-v1 .os-v1-critical-bar{outline:2px solid #dc3f61;outline-offset:-2px}
+
+body.os-v1 .os-v1-native-editor{display:flex;gap:6px;flex-direction:column;min-width:180px}body.os-v1 .os-v1-native-editor label{display:flex;flex-direction:column;gap:4px}body.os-v1 .os-v1-native-value{display:inline-block;overflow-wrap:anywhere;margin-right:6px;max-width:250px}
