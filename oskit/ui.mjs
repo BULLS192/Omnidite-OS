@@ -720,6 +720,20 @@ export function analyzeCriticalPath(tasks,dependencies){
  }
  return {ok:true,duration,undated,missing,complete:undated===0&&missing===0,rows:order.map(id=>({id,duration:nodes.get(id).duration,earliest:earliest.get(id),latest:latest.get(id),slack:latest.get(id)-earliest.get(id)}))};
 }
+// Baselines are explicit, persisted date/timeline cells, not inferred or modified
+// by analysis. Positive variance means the current finish is later than baseline.
+export function scheduleVariance(current,baseline){
+ const strict=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString().slice(0,10)===v;
+ const range=v=>typeof v==='string'?strict(v)?{start:v,end:v}:null:v&&strict(v.start)&&strict(v.end)&&v.start<=v.end?{start:v.start,end:v.end}:null;
+ const a=range(current),b=range(baseline);
+ if(!a||!b)return null;
+ return {startDays:(Date.parse(a.start)-Date.parse(b.start))/PLAN_DAY,finishDays:(Date.parse(a.end)-Date.parse(b.end))/PLAN_DAY};
+}
+export function summarizeScheduleVariance(rows){
+ const result={total:rows.length,compared:0,late:0,early:0,onBaseline:0,missing:0,maxLateDays:0};
+ for(const row of rows){const v=scheduleVariance(row.current,row.baseline);if(!v){result.missing++;continue;}result.compared++;if(v.finishDays>0){result.late++;result.maxLateDays=Math.max(result.maxLateDays,v.finishDays);}else if(v.finishDays<0)result.early++;else result.onBaseline++;}
+ return result;
+}
 export function weekdaysInRange(start,end){
  const a=Date.parse(start),b=Date.parse(end);
  if(!Number.isFinite(a)||!Number.isFinite(b)||a>b)return 0;
@@ -759,7 +773,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  const notice=make('p','os-v1-note');notice.setAttribute('role','status');
  const body=make('div','os-v1-connected-content');view.append(header,form,loginForm,entryActions,accountEntry,notice,body);
  let api=null,homeApi=null,workspaceCatalog=null,ctx=null,active=null,snapshot=null,busy=false,sessionActive=false,epoch=0,mode='Table',query='',filter='',sort='Position',month=new Date().toISOString().slice(0,7);let drag=null,workRows=[],workMore=false;const chosen=new Set();
- let panelMode='boards',profile=null,teams=[],templates=[],inbox=[],dashboards=[],dashboardData=null,directory=null,recycleRows=[],recycleMore=false,navData={favorites:[],recent:[]},searchTerm='',searchResults=null,pendingItem=null;const closedGroups=new Set(),closedItems=new Set();let selectedView=null,hiddenColumns=new Set(),pivotGroup='status',pivotNumeric='',capacityStart='',capacityEnd='',capacityPerDay=1,onlyMine=false;
+ let panelMode='boards',profile=null,teams=[],templates=[],inbox=[],dashboards=[],dashboardData=null,directory=null,recycleRows=[],recycleMore=false,navData={favorites:[],recent:[]},searchTerm='',searchResults=null,pendingItem=null;const closedGroups=new Set(),closedItems=new Set();let selectedView=null,hiddenColumns=new Set(),pivotGroup='status',pivotNumeric='',capacityStart='',capacityEnd='',capacityPerDay=1,onlyMine=false,baselineColumnId='';
  const cloudMenu=make('div','os-v1-cloud-menu');cloudMenu.hidden=true;
  const localSandbox=make('details','os-v1-local-sandbox');localSandbox.hidden=true;localSandbox.append(make('summary','','Local sandbox · not synced'));
  const link=button('◈  Connected boards','nav',e=>{e.stopPropagation();panelMode='boards';go(view.id,'Connected boards');if(ctx)draw();});link.dataset.view=view.id;tree.append(link,cloudMenu,localSandbox);
@@ -1052,7 +1066,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   const identityOptions=c=>c.kind==='member'?(s.assignment_options?.members||[]).map(m=>[m.principal_id,m.name]):(s.assignment_options?.teams||[]).map(t=>[t.id,t.name]);
   const assignmentName=(c,v)=>identityOptions(c).find(([id])=>id===v)?.[1]||'—';
   const assignee=i=>memberCol&&val(i,memberCol)?assignmentName(memberCol,val(i,memberCol)):teamCol&&val(i,teamCol)?assignmentName(teamCol,val(i,teamCol)):String(val(i,ownerCol)||'Unassigned');
-  const timelineCol=s.columns.find(c=>c.kind==='timeline');const dateRange=i=>{const r=val(i,timelineCol);if(r&&typeof r==='object'&&validPilotValue('date',r.start)&&validPilotValue('date',r.end)&&r.start&&r.end&&r.start<=r.end)return r;const due=val(i,dueCol),start=val(i,startCol);return due&&validPilotValue('date',due)?{start:start&&validPilotValue('date',start)&&start<=due?start:due,end:due}:null;};
+  const timelineCol=s.columns.find(c=>c.kind==='timeline'&&/^(planned timeline|timeline)$/i.test(c.name))||s.columns.find(c=>c.kind==='timeline'&&!/baseline/i.test(c.name));const dateRange=i=>{const r=val(i,timelineCol);if(r&&typeof r==='object'&&validPilotValue('date',r.start)&&validPilotValue('date',r.end)&&r.start&&r.end&&r.start<=r.end)return r;const due=val(i,dueCol),start=val(i,startCol);return due&&validPilotValue('date',due)?{start:start&&validPilotValue('date',start)&&start<=due?start:due,end:due}:null;};
   const statuses=statusCol?connectedLabels(statusCol).map(l=>l.name):['Not started','Working on it','Stuck','Done'];
   const stateOf=i=>val(i,statusCol)||'Not started';
   const filtered=i=>(!filter||stateOf(i)===filter)&&(!query||[i.name,...s.columns.map(c=>['member','team'].includes(c.kind)?assignmentName(c,val(i,c)):formatValue(val(i,c))),...[...(s.connections||[])].filter(z=>z.item_id===i.id).map(z=>z.target_name)].some(v=>String(v).toLowerCase().includes(query.toLowerCase())));
@@ -1146,7 +1160,26 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   }
   if(mode==='Timeline'||mode==='Calendar'||mode==='Gantt'){
    if(!dueCol&&!timelineCol){boardArea.append(make('p','os-v1-note','Add a date column to enable scheduling.'));return;}
-   const dated=visible.filter(i=>dateRange(i));const schedule=make('div','os-v1-schedule');const critical=mode==='Gantt'?analyzeCriticalPath(s.items.map(i=>({id:i.id,range:dateRange(i)})),s.dependencies||[]):null;const cpmRows=new Map((critical?.rows||[]).map(r=>[r.id,r]));
+   const dated=visible.filter(i=>dateRange(i));const schedule=make('div','os-v1-schedule');
+   const baselineCandidates=s.columns.filter(c=>['date','timeline'].includes(c.kind)&&c.id!==timelineCol?.id&&c.id!==dueCol?.id&&c.id!==startCol?.id);
+   if(!baselineCandidates.some(c=>c.id===baselineColumnId))baselineColumnId='';
+   const baselineCol=baselineCandidates.find(c=>c.id===baselineColumnId);
+   const varianceById=new Map();
+   if(mode==='Gantt'){
+    const baselinePanel=make('div','os-v1-settings-panel');
+    baselinePanel.append(make('h3','','Baseline comparison'),make('p','os-v1-note','Choose a separate, already saved Date or Timeline column as the baseline. Analysis is read-only; it never changes plan dates. The selected comparison column is for this session, not a saved view setting.'));
+    const choices=[['','No baseline selected'],...baselineCandidates.map(c=>[c.id,c.name])];
+    baselinePanel.append(select('Baseline date or timeline',choices,baselineColumnId,v=>{baselineColumnId=v;draw();}));
+    if(!baselineCandidates.length)baselinePanel.append(make('p','os-v1-note','Add a separate Date or Timeline column for approved baseline dates.'));
+    if(baselineCol){
+     const rows=visible.map(i=>{const current=dateRange(i),baseline=val(i,baselineCol),v=scheduleVariance(current,baseline);if(v)varianceById.set(i.id,v);return {current,baseline};});
+     const summary=summarizeScheduleVariance(rows);
+     baselinePanel.append(make('strong','',summary.compared+' of '+summary.total+' visible items compared'),make('p','os-v1-note',summary.late+' later · '+summary.early+' earlier · '+summary.onBaseline+' unchanged finish · '+summary.missing+' missing/invalid dates'));
+     if(summary.maxLateDays)baselinePanel.append(make('p','os-v1-schedule-conflict','Largest finish slippage: '+summary.maxLateDays+' calendar days'));
+    }
+    schedule.append(baselinePanel);
+   }
+   const critical=mode==='Gantt'?analyzeCriticalPath(s.items.map(i=>({id:i.id,range:dateRange(i)})),s.dependencies||[]):null;const cpmRows=new Map((critical?.rows||[]).map(r=>[r.id,r]));
    if(mode==='Calendar'){
     const [yr,mo]=month.split('-').map(Number),first=new Date(Date.UTC(yr,mo-1,1)),last=new Date(Date.UTC(yr,mo,0)).getUTCDate();
     const shift=n=>{month=new Date(Date.UTC(yr,mo-1+n,1)).toISOString().slice(0,7);draw();};
@@ -1155,7 +1188,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
     for(let n=1;n<=last;n++){const date=month+'-'+String(n).padStart(2,'0'),cell=make('section','os-v1-calendar-group');cell.append(make('h3','',String(n)));for(const i of dated.filter(i=>dateRange(i).start<=date&&dateRange(i).end>=date))cell.append(button(i.name,'os-v1-itemlink os-v1-'+statusCss(stateOf(i)),()=>itemDetails(i)));grid.append(cell);}schedule.append(grid);
    }else if(dated.length){
     const day=86400000,range=dated.map(i=>{const r=dateRange(i);return {i,start:Date.parse(r.start),due:Date.parse(r.end)};});const min=Math.min(...range.map(r=>r.start)),max=Math.max(min+day*6,...range.map(r=>r.due)),span=max-min+day;schedule.append(make('p','os-v1-note',new Date(min).toISOString().slice(0,10)+' — '+new Date(max).toISOString().slice(0,10)));
-    for(const r of range){const row=make('div','os-v1-timeline-row'),track=make('div','os-v1-timeline-track'),bar=make('span','os-v1-'+statusCss(stateOf(r.i)));bar.style.left=100*(r.start-min)/span+'%';bar.style.width=100*(r.due-r.start+day)/span+'%';bar.title=dateRange(r.i).start+' – '+dateRange(r.i).end;track.append(bar);const title=make('div');title.append(button(r.i.name,'os-v1-itemlink',()=>itemDetails(r.i)));const deps=(s.dependencies||[]).filter(d=>d.item_id===r.i.id);if(deps.length){const labels=deps.map(d=>s.items.find(i=>i.id===d.predecessor_id)?.name||'Unavailable');title.append(make('span','os-v1-note','After: '+labels.join(', ')));if(mode==='Gantt'){const conflicts=deps.filter(d=>{const pred=s.items.find(i=>i.id===d.predecessor_id),pr=pred&&dateRange(pred);return pr&&Date.parse(pr.end)>=r.start;});if(conflicts.length)title.append(make('span','os-v1-schedule-conflict',conflicts.length+' finish-to-start conflict(s)'));}}if(mode==='Gantt'&&critical?.ok){const cp=cpmRows.get(r.i.id);if(cp){title.append(make('span',cp.slack===0?'os-v1-critical':'os-v1-note',cp.slack===0?(critical.complete?'Critical path':'Zero float · partial graph'):cp.slack+' days float'));if(cp.slack===0)bar.classList.add('os-v1-critical-bar');}}row.append(title,track);schedule.append(row);}
+    for(const r of range){const row=make('div','os-v1-timeline-row'),track=make('div','os-v1-timeline-track'),bar=make('span','os-v1-'+statusCss(stateOf(r.i)));bar.style.left=100*(r.start-min)/span+'%';bar.style.width=100*(r.due-r.start+day)/span+'%';bar.title=dateRange(r.i).start+' – '+dateRange(r.i).end;track.append(bar);const title=make('div');title.append(button(r.i.name,'os-v1-itemlink',()=>itemDetails(r.i)));const deps=(s.dependencies||[]).filter(d=>d.item_id===r.i.id);if(deps.length){const labels=deps.map(d=>s.items.find(i=>i.id===d.predecessor_id)?.name||'Unavailable');title.append(make('span','os-v1-note','After: '+labels.join(', ')));if(mode==='Gantt'){const conflicts=deps.filter(d=>{const pred=s.items.find(i=>i.id===d.predecessor_id),pr=pred&&dateRange(pred);return pr&&Date.parse(pr.end)>=r.start;});if(conflicts.length)title.append(make('span','os-v1-schedule-conflict',conflicts.length+' finish-to-start conflict(s)'));}}if(mode==='Gantt'&&baselineCol){const v=varianceById.get(r.i.id);if(v){const finish=v.finishDays;title.append(make('span',finish>0?'os-v1-schedule-conflict':'os-v1-note',finish>0?finish+' days later than baseline':finish<0?(-finish)+' days earlier than baseline':'On baseline finish'));}else title.append(make('span','os-v1-note','No valid baseline'));}if(mode==='Gantt'&&critical?.ok){const cp=cpmRows.get(r.i.id);if(cp){title.append(make('span',cp.slack===0?'os-v1-critical':'os-v1-note',cp.slack===0?(critical.complete?'Critical path':'Zero float · partial graph'):cp.slack+' days float'));if(cp.slack===0)bar.classList.add('os-v1-critical-bar');}}row.append(title,track);schedule.append(row);}
    }else schedule.append(make('p','os-v1-note','No dated tasks'));
    if(mode==='Gantt'){const summary=make('div','os-v1-settings-panel');summary.append(make('h3','','Critical path analysis'),make('p','os-v1-note','Dependency-only calculation for the whole board, using inclusive calendar-day durations. Planned bars still show stored dates. No automatic rescheduling, work calendars or resource constraints.'));if(!critical.ok)summary.append(make('p','os-v1-schedule-conflict',critical.reason));else{summary.append(make('strong','',(critical.complete?'Minimum dependency duration: ':'Partial graph duration: ')+critical.duration+' days'),make('p','os-v1-note',critical.rows.filter(r=>r.slack===0).length+' zero-float dated tasks · '+critical.undated+' undated tasks · '+critical.missing+' unresolved dependency edges'));if(!critical.complete)summary.append(make('p','os-v1-schedule-conflict','Incomplete schedule: missing dates or dependency endpoints prevent definitive critical-path analysis.'));}schedule.prepend(summary);}schedule.append(make('p','os-v1-note',(visible.length-dated.length)+' undated items'));boardArea.append(schedule);return;
   }

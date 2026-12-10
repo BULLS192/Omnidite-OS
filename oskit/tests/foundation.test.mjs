@@ -126,3 +126,17 @@ test('capacity clips ranges, excludes completed tasks and weekends; pivot skips 
 });
 
 test('native columns validate ISO weeks, tags, numeric ranges and timezone',async()=>{const {validConnectedValue}=await import('../ui.mjs');assert.equal(validConnectedValue('week','2026-W53'),true);assert.equal(validConnectedValue('week','2025-W53'),false);assert.equal(validConnectedValue('tags',['One','Two']),true);assert.equal(validConnectedValue('tags',['One','One']),false);assert.equal(validConnectedValue('progress',100),true);assert.equal(validConnectedValue('progress',101),false);assert.equal(validConnectedValue('time_minutes',-1),false);assert.equal(validConnectedValue('world_clock','Asia/Singapore'),true);assert.equal(validConnectedValue('world_clock','Invalid/Zone'),false);});
+
+test('schedule baseline compares strict saved dates, handles missing values and preserves source',async()=>{
+ const {scheduleVariance,summarizeScheduleVariance}=await import('../ui.mjs');
+ const current={start:'2026-12-04',end:'2026-12-09'},baseline={start:'2026-12-01',end:'2026-12-07'};
+ const before=JSON.stringify({current,baseline});
+ assert.deepEqual(scheduleVariance(current,baseline),{startDays:3,finishDays:2});
+ assert.deepEqual(scheduleVariance('2026-12-05','2026-12-06'),{startDays:-1,finishDays:-1});
+ assert.equal(scheduleVariance(current,'2026-02-30'),null);
+ assert.equal(scheduleVariance({start:'2026-12-09',end:'2026-12-04'},baseline),null);
+ assert.equal(scheduleVariance(current,null),null);
+ assert.equal(JSON.stringify({current,baseline}),before);
+ assert.deepEqual(summarizeScheduleVariance([{current,baseline},{current:'2026-12-05',baseline:'2026-12-06'},{current:'2026-12-07',baseline:'2026-12-07'},{current,baseline:null}]),{total:4,compared:3,late:1,early:1,onBaseline:1,missing:1,maxLateDays:2});
+ assert.deepEqual(summarizeScheduleVariance([]),{total:0,compared:0,late:0,early:0,onBaseline:0,missing:0,maxLateDays:0});
+});
