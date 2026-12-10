@@ -18,7 +18,7 @@ BEGIN
  INSERT INTO os_v1.item_dependencies VALUES(w,d,b,i,other);
  PERFORM os_v1.board_request_v14(a,w,d,b,'post_update',jsonb_build_object('item_id',i,'body','Private history'));
  BEGIN PERFORM os_v1.board_request_v14(e,w,d,b,'duplicate_board','{"name":"Forbidden"}');RAISE EXCEPTION 'editor copied board';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
- q:=os_v1.organization_request(a,w,d,b,'duplicate_board','{"name":"Private copy"}',false,w,d);cb:=(q->>'id')::uuid;
+ q:=os_v1.organization_request_v2(a,w,d,b,'duplicate_board','{"name":"Private copy"}',false,w,d);cb:=(q->>'id')::uuid;
  IF q->>'items'<>'3' OR NOT EXISTS(SELECT 1 FROM os_v1.boards x WHERE x.workspace_id=w AND x.dataset_id=d AND x.id=cb AND x.visibility='private' AND x.description='Original description') THEN RAISE EXCEPTION 'copy metadata or count';END IF;
  SELECT x.id INTO cp FROM os_v1.items x WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=cb AND x.name='Parent';
  SELECT x.id INTO ci FROM os_v1.items x WHERE x.workspace_id=w AND x.dataset_id=d AND x.board_id=cb AND x.name='Child' AND x.parent_id=cp;
