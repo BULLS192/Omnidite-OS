@@ -1,0 +1,42 @@
+BEGIN;
+DO $$
+DECLARE w uuid;d uuid;b uuid;private_b uuid;owner_token text:=repeat('a',64);viewer_token text:=repeat('b',64);sess text:=repeat('c',64);inv text:=repeat('d',64);rec text:=repeat('e',64);new_sess text:=repeat('f',64);rev text:=repeat('1',64);q jsonb;pid text;rid uuid;
+BEGIN
+ INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Accounts fixture') RETURNING id INTO w;
+ INSERT INTO os_v1.datasets(workspace_id,kind) VALUES(w,'active') RETURNING id INTO d;
+ INSERT INTO os_v1.memberships VALUES(w,'account-owner','owner'),(w,'account-viewer','viewer');
+ INSERT INTO os_v1.access_tokens(digest,workspace_id,principal_id,expires_at) VALUES(owner_token,w,'account-owner',now()+interval '2 days'),(viewer_token,w,'account-viewer',now()+interval '2 days');
+ IF os_v1.auth_request('enroll',owner_token,NULL,w,d,'owner@example.invalid','fixture-owner-password',false)->>'ok'<>'true' THEN RAISE EXCEPTION 'owner fixture enrollment';END IF;
+ IF os_v1.auth_request('login',NULL,sess,w,d,'owner@example.invalid','fixture-owner-password',false)->>'ok'<>'true' THEN RAISE EXCEPTION 'owner fixture sign in';END IF;
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Shared fixture','workspace') RETURNING id INTO b;
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Private fixture','private') RETURNING id INTO private_b;
+ IF os_v1.account_request('invite_create',viewer_token,inv,NULL,w,d,'{"email":"invited@example.invalid","role":"editor"}',false)->>'ok'<>'false' THEN RAISE EXCEPTION 'viewer invited';END IF;
+ IF os_v1.account_request('invite_create',sess,inv,NULL,w,d,'{"email":"invited@example.invalid","role":"owner"}',true)->>'ok'<>'false' THEN RAISE EXCEPTION 'owner invitation created';END IF;
+ IF os_v1.account_request('invite_create',sess,inv,NULL,w,d,'{"email":"invited@example.invalid","role":"viewer"}',true)->>'ok'<>'true' THEN RAISE EXCEPTION 'invitation create';END IF;
+ q:=os_v1.account_request('invite_list',sess,NULL,NULL,w,d,'{}',true);
+ IF jsonb_array_length(q->'invitations')<>1 OR q->'invitations'->0 ? 'digest' THEN RAISE EXCEPTION 'invitation list or secret leak';END IF;
+ IF os_v1.account_request('invite_accept',NULL,NULL,inv,w,d,'{"email":"wrong@example.invalid","password":"fixture-invited-password","name":"Fixture"}',false)->>'ok'<>'false' THEN RAISE EXCEPTION 'wrong recipient joined';END IF;
+ IF os_v1.account_request('invite_accept',NULL,NULL,inv,w,d,'{"email":"invited@example.invalid","password":"fixture-invited-password","name":"Fixture member"}',false)->>'ok'<>'true' THEN RAISE EXCEPTION 'invitation acceptance';END IF;
+ IF os_v1.account_request('invite_accept',NULL,NULL,inv,w,d,'{"email":"invited@example.invalid","password":"fixture-invited-password","name":"Fixture member"}',false)->>'ok'<>'false' THEN RAISE EXCEPTION 'invitation replay';END IF;
+ SELECT x.principal_id INTO pid FROM os_v1.login_accounts x WHERE x.workspace_id=w AND x.email='invited@example.invalid';
+ IF NOT EXISTS(SELECT 1 FROM os_v1.memberships x WHERE x.workspace_id=w AND x.principal_id=pid AND x.role='viewer') THEN RAISE EXCEPTION 'invited role mismatch';END IF;
+ IF os_v1.auth_request('login',NULL,new_sess,w,d,'invited@example.invalid','fixture-invited-password',false)->>'ok'<>'true' THEN RAISE EXCEPTION 'invited login failed';END IF;
+ IF jsonb_array_length(os_v1.organization_request(new_sess,w,d,NULL,'list','{}',true,w,d))<>1 THEN RAISE EXCEPTION 'private board leak';END IF;
+ q:=os_v1.account_request('invite_create',sess,rev,NULL,w,d,'{"email":"revoked@example.invalid","role":"editor"}',true);rid:=(q->>'id')::uuid;
+ IF os_v1.account_request('invite_revoke',sess,NULL,NULL,w,d,jsonb_build_object('id',rid),true)->>'ok'<>'true' THEN RAISE EXCEPTION 'revoke failed';END IF;
+ IF os_v1.account_request('invite_accept',NULL,NULL,rev,w,d,'{"email":"revoked@example.invalid","password":"fixture-revoked-password","name":"Revoked"}',false)->>'ok'<>'false' THEN RAISE EXCEPTION 'revoked invitation accepted';END IF;
+ IF os_v1.account_request('recovery_create',sess,rec,NULL,w,d,'{"password":"wrong-fixture-password"}',true)->>'ok'<>'false' THEN RAISE EXCEPTION 'wrong password recovery created';END IF;
+ IF os_v1.account_request('recovery_create',sess,rec,NULL,w,d,'{"password":"fixture-owner-password"}',true)->>'ok'<>'true' THEN RAISE EXCEPTION 'recovery create failed';END IF;
+ IF os_v1.account_request('recovery_status',sess,NULL,NULL,w,d,'{}',true)->>'active'<>'true' THEN RAISE EXCEPTION 'recovery status wrong';END IF;
+ IF os_v1.account_request('recover',NULL,NULL,rec,w,d,'{"email":"owner@example.invalid","password":"fixture-replaced-password"}',false)->>'ok'<>'true' THEN RAISE EXCEPTION 'recovery failed';END IF;
+ IF os_v1.auth_request('check',sess,NULL,w,d,NULL,NULL,true)->>'ok'<>'false' THEN RAISE EXCEPTION 'old session active';END IF;
+ IF os_v1.account_request('recover',NULL,NULL,rec,w,d,'{"email":"owner@example.invalid","password":"fixture-replaced-password"}',false)->>'ok'<>'false' THEN RAISE EXCEPTION 'recovery replay';END IF;
+ IF os_v1.auth_request('login',NULL,repeat('2',64),w,d,'owner@example.invalid','fixture-owner-password',false)->>'ok'<>'false' THEN RAISE EXCEPTION 'old password active';END IF;
+ IF os_v1.auth_request('login',NULL,repeat('2',64),w,d,'owner@example.invalid','fixture-replaced-password',false)->>'ok'<>'true' THEN RAISE EXCEPTION 'replacement password failed';END IF;
+END $$;
+SET LOCAL ROLE os_v1_api;
+DO $$ BEGIN
+ BEGIN PERFORM count(*) FROM os_v1.account_codes;RAISE EXCEPTION 'direct code access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+END $$;
+RESET ROLE;
+ROLLBACK;
