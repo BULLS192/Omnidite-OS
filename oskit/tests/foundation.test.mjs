@@ -124,3 +124,5 @@ test('capacity clips ranges, excludes completed tasks and weekends; pivot skips 
  assert.deepEqual(summarizeCapacity(rows,'2026-12-07','2026-12-13',1),[{assignee:'A',items:2,effort:8,capacity:5,utilization:1.6}]);
  assert.deepEqual(pivotSummary([{group:'A',done:true,value:0},{group:'A',value:10},{group:'A',value:''}]),[{group:'A',total:3,done:1,sum:10,numeric:2}]);
 });
+
+test('native columns validate ISO weeks, tags, numeric ranges and timezone',async()=>{const {validConnectedValue}=await import('../ui.mjs');assert.equal(validConnectedValue('week','2026-W53'),true);assert.equal(validConnectedValue('week','2025-W53'),false);assert.equal(validConnectedValue('tags',['One','Two']),true);assert.equal(validConnectedValue('tags',['One','One']),false);assert.equal(validConnectedValue('progress',100),true);assert.equal(validConnectedValue('progress',101),false);assert.equal(validConnectedValue('time_minutes',-1),false);assert.equal(validConnectedValue('world_clock','Asia/Singapore'),true);assert.equal(validConnectedValue('world_clock','Invalid/Zone'),false);});
