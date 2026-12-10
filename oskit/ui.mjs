@@ -1163,6 +1163,24 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
     if(edit)entry.append(button('Reply','os-v1-secondary',()=>{const reply=ask('Reply to update');if(reply)mutate('post_update',{item_id:i.id,parent_id:u.id,body:reply});}));
     section.append(entry);if(level<15)thread(u.id,level+1);
    }}thread(null);
+   section.append(make('h4','','Approvals'),make('p','os-v1-note','Recorded decisions are separate from task status. A different workspace owner must approve or reject; requesters may withdraw. Item content is not frozen by approval.'));
+   const approvalPanel=make('div','os-v1-settings-panel');
+   const boardId=active,itemId=i.id;
+   async function loadApprovals(e){const data=await api('approval_list',boardId,{item_id:itemId});if(e!==epoch||!section.isConnected||active!==boardId)return;
+    approvalPanel.replaceChildren();
+    approvalPanel.append(button('Refresh approval history','os-v1-secondary',()=>run(loadApprovals)));
+    async function send(ticket,operation,payload){await api(operation,boardId,{item_id:itemId,...payload});await loadApprovals(ticket);}
+    if(data.can_request)approvalPanel.append(button('Request approval','os-v1-primary',()=>{const note=ask('What should the reviewer approve?');if(note)run(e=>send(e,'approval_request',{note}));}));
+    if(!data.requests.length)approvalPanel.append(make('p','os-v1-note','No approval requests recorded.'));
+    for(const r of data.requests){const row=make('div','os-v1-team-card');row.append(make('strong','',r.decision.toUpperCase()),make('p','',r.request_note),make('p','os-v1-note','Requested by '+r.requested_by+' · '+new Date(r.requested_at).toLocaleString()));
+     if(r.decision!=='pending')row.append(make('p','',r.decision_note),make('p','os-v1-note','Decided by '+r.decided_by+' · '+new Date(r.decided_at).toLocaleString()));
+     const act=(decision,label)=>button(label,'os-v1-secondary',()=>{const note=ask('Reason for '+label.toLowerCase());if(note)run(e=>send(e,'approval_decide',{request_id:r.id,decision,note}));});
+     if(r.can_decide)row.append(act('approved','Approve request'),act('rejected','Reject request'));
+     if(r.can_withdraw)row.append(act('withdrawn','Withdraw request'));
+     approvalPanel.append(row);
+    }
+   }
+   approvalPanel.append(button('Load approval history','os-v1-secondary',()=>run(loadApprovals)));section.append(approvalPanel);
    section.append(make('h4','','Attachments'));
    for(const a of s.attachments.filter(x=>x.item_id===i.id)){
     const line=make('div','os-v1-controls');line.append(make('span','',a.filename+' · '+(a.bytes??0)+' bytes'));

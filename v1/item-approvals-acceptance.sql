@@ -1,0 +1,35 @@
+BEGIN;
+DO $$
+DECLARE w uuid;d uuid;b uuid;g uuid;i uuid;priv uuid;rid uuid; a text:=repeat('1',64);e text:=repeat('2',64);v text:=repeat('3',64);q jsonb;payload jsonb;
+BEGIN
+ INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Approval fixture') RETURNING id INTO w;
+ INSERT INTO os_v1.datasets(workspace_id,kind) VALUES(w,'active') RETURNING id INTO d;
+ INSERT INTO os_v1.memberships VALUES(w,'approval-owner','owner'),(w,'approval-editor','editor'),(w,'approval-viewer','viewer');
+ INSERT INTO os_v1.access_tokens(digest,workspace_id,principal_id,expires_at) VALUES(a,w,'approval-owner',now()+interval '1 day'),(e,w,'approval-editor',now()+interval '1 day'),(v,w,'approval-viewer',now()+interval '1 day');
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Approval board','workspace') RETURNING id INTO b;
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Private board','private') RETURNING id INTO priv;
+ INSERT INTO os_v1.groups(workspace_id,dataset_id,board_id,name) VALUES(w,d,b,'Tasks') RETURNING id INTO g;
+ INSERT INTO os_v1.items(workspace_id,dataset_id,board_id,group_id,name) VALUES(w,d,b,g,'Milestone') RETURNING id INTO i;
+ payload:=jsonb_build_object('item_id',i,'note','Review evidence');
+ BEGIN PERFORM os_v1.board_request_v16(v,w,d,b,'approval_request',payload);RAISE EXCEPTION 'viewer requested';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ q:=os_v1.organization_request_v4(e,w,d,b,'approval_request',payload,false,w,d);rid:=(q->>'id')::uuid;
+ BEGIN PERFORM os_v1.board_request_v16(e,w,d,b,'approval_request',payload);RAISE EXCEPTION 'duplicate pending';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ payload:=jsonb_build_object('item_id',i,'request_id',rid,'note','Accepted','decision','approved');
+ BEGIN PERFORM os_v1.board_request_v16(e,w,d,b,'approval_decide',payload);RAISE EXCEPTION 'self approved';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM os_v1.board_request_v16(v,w,d,b,'approval_decide',payload);RAISE EXCEPTION 'viewer approved';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ q:=os_v1.board_request_v16(a,w,d,b,'approval_list',jsonb_build_object('item_id',i));
+ IF q->'requests'->0->>'can_decide'<>'true' THEN RAISE EXCEPTION 'owner cannot decide';END IF;
+ PERFORM os_v1.board_request_v16(a,w,d,b,'approval_decide',payload);
+ BEGIN PERFORM os_v1.board_request_v16(a,w,d,b,'approval_decide',payload);RAISE EXCEPTION 'decision overwritten';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ q:=os_v1.board_request_v16(v,w,d,b,'approval_list',jsonb_build_object('item_id',i));
+ IF q->'requests'->0->>'decision'<>'approved' OR q->'requests'->0->>'decided_by'<>'approval-owner' OR q->>'can_request'<>'false' THEN RAISE EXCEPTION 'history wrong';END IF;
+ BEGIN PERFORM os_v1.board_request_v16(v,w,d,priv,'approval_list',jsonb_build_object('item_id',i));RAISE EXCEPTION 'private board leaked';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ q:=os_v1.board_request_v16(a,w,d,b,'approval_request',jsonb_build_object('item_id',i,'note','Owner request'));rid:=(q->>'id')::uuid;
+ BEGIN PERFORM os_v1.board_request_v16(a,w,d,b,'approval_decide',jsonb_build_object('item_id',i,'request_id',rid,'note','Self approve','decision','approved'));RAISE EXCEPTION 'owner self approved';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM os_v1.board_request_v16(a,w,d,b,'approval_decide',jsonb_build_object('item_id',i,'request_id',rid,'note','Withdrawn','decision','withdrawn'));
+ IF (SELECT count(*) FROM os_v1.approval_requests WHERE workspace_id=w)<>2 OR (SELECT count(*) FROM os_v1.approval_decisions WHERE workspace_id=w)<>2 THEN RAISE EXCEPTION 'history missing';END IF;
+END $$;
+SET LOCAL ROLE os_v1_api;
+DO $$ BEGIN BEGIN PERFORM count(*) FROM os_v1.approval_requests;RAISE EXCEPTION 'direct access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;END $$;
+RESET ROLE;
+ROLLBACK;
