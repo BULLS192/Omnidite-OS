@@ -9,7 +9,7 @@ const COOKIE='__Host-omnidite-session';
 const EXACT=['workspace_id','dataset_id','board_id','operation','payload'];
 export const BOARD_PATH='/api/v1/boards';
 export const hashToken=t=>createHash('sha256').update(t).digest('hex');
-export const dbRequest=db=>async (digest,b)=>(await db.query('select os_v1.board_request_v12($1,$2,$3,$4,$5,$6::jsonb) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload)])).rows[0].result;
+export const dbRequest=db=>async (digest,b)=>(await db.query('select os_v1.board_request_v13($1,$2,$3,$4,$5,$6::jsonb) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload)])).rows[0].result;
 async function parse(req){
  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');
  let b;
