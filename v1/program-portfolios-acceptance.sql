@@ -1,0 +1,31 @@
+BEGIN;
+DO $$
+DECLARE w uuid;d uuid;b uuid;g uuid;i uuid;c uuid;pf uuid;pid uuid;q jsonb;payload jsonb;a text:=repeat('4',64);v text:=repeat('5',64);
+BEGIN
+ INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Program fixture') RETURNING id INTO w;
+ INSERT INTO os_v1.datasets(workspace_id,kind) VALUES(w,'active') RETURNING id INTO d;
+ INSERT INTO os_v1.memberships VALUES(w,'program-owner','owner'),(w,'program-viewer','viewer');
+ INSERT INTO os_v1.access_tokens(digest,workspace_id,principal_id,expires_at) VALUES(a,w,'program-owner',now()+interval '1 day'),(v,w,'program-viewer',now()+interval '1 day');
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Project fixture','private') RETURNING id INTO b;
+ INSERT INTO os_v1.groups(workspace_id,dataset_id,board_id,name) VALUES(w,d,b,'Tasks') RETURNING id INTO g;
+ INSERT INTO os_v1.items(workspace_id,dataset_id,board_id,group_id,name) VALUES(w,d,b,g,'Task fixture') RETURNING id INTO i;
+ INSERT INTO os_v1.columns(workspace_id,dataset_id,board_id,name,kind,position) VALUES(w,d,b,'Status','status',0) RETURNING id INTO c;
+ INSERT INTO os_v1.cell_values(workspace_id,dataset_id,board_id,item_id,column_id,typed_value) VALUES(w,d,b,i,c,'"Done"');
+ BEGIN PERFORM os_v1.board_request_v17(v,w,d,NULL,'program_list','{}');RAISE EXCEPTION 'viewer read programs';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ q:=os_v1.organization_request_v5(a,w,d,NULL,'portfolio_save','{"name":"Fixture portfolio"}',false,w,d);pf:=(q->>'id')::uuid;
+ payload:=jsonb_build_object('portfolio_id',pf,'name','Fixture program','priority','P0','objective','Delivery','board_ids',jsonb_build_array(b));
+ q:=os_v1.board_request_v17(a,w,d,NULL,'program_save',payload);pid:=(q->>'id')::uuid;
+ BEGIN PERFORM os_v1.board_request_v17(a,w,d,NULL,'program_save',payload||'{"name":"Duplicate assignment"}');RAISE EXCEPTION 'duplicate project';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ BEGIN PERFORM os_v1.board_request_v17(a,w,d,NULL,'program_save',payload||jsonb_build_object('id',pid,'revision',0));RAISE EXCEPTION 'stale revision';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ BEGIN PERFORM os_v1.board_request_v17(a,w,d,NULL,'portfolio_archive',jsonb_build_object('id',pf,'revision',1));RAISE EXCEPTION 'parent archived';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ PERFORM os_v1.board_request_v17(a,w,d,NULL,'program_review_add',jsonb_build_object('id',pid,'week_ending','2026-12-13','health','on_track','summary','Review','slippage','None','commitments','Deliver'));
+ q:=os_v1.board_request_v17(a,w,d,NULL,'program_list','{}');
+ IF q->'programs'->0->>'total' IS DISTINCT FROM '1' OR q->'programs'->0->>'done' IS DISTINCT FROM '1' OR q->'programs'->0->'reviews'->0->>'recorded_by' IS DISTINCT FROM 'program-owner' THEN RAISE EXCEPTION 'rollup or review mismatch';END IF;
+ PERFORM os_v1.board_request_v17(a,w,d,NULL,'program_archive',jsonb_build_object('id',pid,'revision',1));
+ PERFORM os_v1.board_request_v17(a,w,d,NULL,'portfolio_archive',jsonb_build_object('id',pf,'revision',1));
+ IF (SELECT count(*) FROM os_v1.items WHERE workspace_id=w)<>1 OR (SELECT count(*) FROM os_v1.program_reviews WHERE workspace_id=w)<>1 THEN RAISE EXCEPTION 'archive destroyed records';END IF;
+END $$;
+SET LOCAL ROLE os_v1_api;
+DO $$ BEGIN BEGIN PERFORM count(*) FROM os_v1.programs;RAISE EXCEPTION 'direct program access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;END $$;
+RESET ROLE;
+ROLLBACK;
