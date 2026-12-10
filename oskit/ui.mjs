@@ -734,6 +734,25 @@ export function summarizeScheduleVariance(rows){
  for(const row of rows){const v=scheduleVariance(row.current,row.baseline);if(!v){result.missing++;continue;}result.compared++;if(v.finishDays>0){result.late++;result.maxLateDays=Math.max(result.maxLateDays,v.finishDays);}else if(v.finishDays<0)result.early++;else result.onBaseline++;}
  return result;
 }
+// Roll up only items supplied by the scoped workspace work-items API.
+// Board IDs, not names, are the grouping key. Completion/blocking labels
+// are explicitly conventional, not inferred from unknown custom statuses.
+export function workspaceWorkSummary(items,today,doneLabel='Done',blockedLabel='Stuck'){
+ const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString().slice(0,10)===v;
+ if(!validDate(today))throw new Error('Invalid report date');
+ const fresh=()=>({total:0,done:0,blocked:0,overdue:0,dueToday:0,undated:0});
+ const totals=fresh(),boards=new Map(),seen=new Set();
+ for(const i of items){
+  if(!i||typeof i.board_id!=='string'||typeof i.id!=='string')continue;
+  const key=JSON.stringify([i.board_id,i.id]);if(seen.has(key))continue;seen.add(key);
+  const row=boards.get(i.board_id)||{board_id:i.board_id,board_name:String(i.board_name||'Unnamed board'),...fresh()};
+  boards.set(i.board_id,row);
+  for(const x of [row,totals]){x.total++;if(i.status===doneLabel){x.done++;continue;}if(i.status===blockedLabel)x.blocked++;
+   if(!validDate(i.due_date))x.undated++;else if(i.due_date<today)x.overdue++;else if(i.due_date===today)x.dueToday++;
+  }
+ }
+ return {totals,boards:[...boards.values()].sort((a,b)=>b.overdue-a.overdue||b.blocked-a.blocked||a.board_name.localeCompare(b.board_name)||a.board_id.localeCompare(b.board_id))};
+}
 export function weekdaysInRange(start,end){
  const a=Date.parse(start),b=Date.parse(end);
  if(!Number.isFinite(a)||!Number.isFinite(b)||a>b)return 0;
@@ -773,7 +792,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  const notice=make('p','os-v1-note');notice.setAttribute('role','status');
  const body=make('div','os-v1-connected-content');view.append(header,form,loginForm,entryActions,accountEntry,notice,body);
  let api=null,homeApi=null,workspaceCatalog=null,ctx=null,active=null,snapshot=null,busy=false,sessionActive=false,epoch=0,mode='Table',query='',filter='',sort='Position',month=new Date().toISOString().slice(0,7);let drag=null,workRows=[],workMore=false;const chosen=new Set();
- let panelMode='boards',profile=null,teams=[],templates=[],inbox=[],dashboards=[],dashboardData=null,directory=null,recycleRows=[],recycleMore=false,navData={favorites:[],recent:[]},searchTerm='',searchResults=null,pendingItem=null;const closedGroups=new Set(),closedItems=new Set();let selectedView=null,hiddenColumns=new Set(),pivotGroup='status',pivotNumeric='',capacityStart='',capacityEnd='',capacityPerDay=1,onlyMine=false,baselineColumnId='';
+ let panelMode='boards',profile=null,teams=[],templates=[],inbox=[],dashboards=[],dashboardData=null,directory=null,recycleRows=[],recycleMore=false,navData={favorites:[],recent:[]},searchTerm='',searchResults=null,pendingItem=null;const closedGroups=new Set(),closedItems=new Set();let selectedView=null,hiddenColumns=new Set(),pivotGroup='status',pivotNumeric='',capacityStart='',capacityEnd='',capacityPerDay=1,onlyMine=false,baselineColumnId='';let overviewFilter='all',overviewMine=false,overviewQuery='';
  const cloudMenu=make('div','os-v1-cloud-menu');cloudMenu.hidden=true;
  const localSandbox=make('details','os-v1-local-sandbox');localSandbox.hidden=true;localSandbox.append(make('summary','','Local sandbox · not synced'));
  const link=button('◈  Connected boards','nav',e=>{e.stopPropagation();panelMode='boards';go(view.id,'Connected boards');if(ctx)draw();});link.dataset.view=view.id;tree.append(link,cloudMenu,localSandbox);
@@ -792,7 +811,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  function enterCloud(){entryActions.hidden=true;accountEntry.hidden=true;accountEntry.replaceChildren();pilotWorkspace.hidden=false;localSandbox.hidden=false;localSandbox.append(pilotWorkspace);cloudMenu.hidden=false;header.hidden=true;
    appearance.setCallbacks({profile:()=>openPanel('profile'),theme:theme=>{if(!api||!profile)return;run(async e=>{await api('profile_save',null,profilePayload(profile,theme));if(e!==epoch)return;setProfile(await api('profile_read'));if(panelMode==='profile')draw();});}});
  }
- function leaveCloud(){localSandbox.before(pilotWorkspace);localSandbox.hidden=true;cloudMenu.hidden=true;cloudMenu.replaceChildren();header.hidden=false;appearance.setCallbacks();appearance.setProfile(null);profile=null;teams=[];templates=[];inbox=[];dashboards=[];dashboardData=null;directory=null;recycleRows=[];recycleMore=false;panelMode='boards';navData={favorites:[],recent:[]};searchTerm='';searchResults=null;pendingItem=null;closedFolders.clear();closedGroups.clear();closedItems.clear();selectedView=null;hiddenColumns.clear();}
+ function leaveCloud(){localSandbox.before(pilotWorkspace);localSandbox.hidden=true;cloudMenu.hidden=true;cloudMenu.replaceChildren();header.hidden=false;appearance.setCallbacks();appearance.setProfile(null);profile=null;teams=[];templates=[];inbox=[];dashboards=[];dashboardData=null;directory=null;recycleRows=[];recycleMore=false;panelMode='boards';navData={favorites:[],recent:[]};searchTerm='';searchResults=null;pendingItem=null;overviewFilter='all';overviewMine=false;overviewQuery='';closedFolders.clear();closedGroups.clear();closedItems.clear();selectedView=null;hiddenColumns.clear();}
  const closedFolders=new Set();
  const ask=(label,initial='')=>window.prompt(label,initial)?.trim()||null;
  function resetLocal(){leaveCloud();entryActions.hidden=false;accountEntry.hidden=true;accountEntry.replaceChildren();sessionActive=false;onlyMine=false;workRows=[];workMore=false;chosen.clear();mode='Table';query='';filter='';epoch++;api=null;homeApi=null;workspaceCatalog=null;ctx=null;active=null;snapshot=null;body.replaceChildren();form.hidden=false;credential.value='';password.value='';loginMode(false);notice.textContent='Disconnected.';}
@@ -935,6 +954,37 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   leaveCloud();active=null;snapshot=null;workRows=[];workMore=false;chosen.clear();mode='Table';query='';filter='';sort='Position';onlyMine=false;pivotGroup='status';pivotNumeric='';capacityStart='';capacityEnd='';capacityPerDay=1;
   api=candidate;ctx={...context,boards:rows};setProfile(p);navData=n;enterCloud();if(rows.length)await load(n.recent.find(z=>rows.some(b=>b.id===z.id))?.id||rows[0].id,e,true);else draw();
  }
+ function renderWorkOverview(){
+  const today=new Date().toISOString().slice(0,10),panel=make('section','os-v1-settings-panel os-v1-work-overview');
+  panel.append(make('h2','','Workspace work overview'),make('p','os-v1-note','Read-only rollup of items loaded from boards you can access in this workspace. Report date '+today+' (UTC). Done and Stuck use those exact status labels; custom labels are not automatically treated as complete or blocked.'));
+  const coverage=make('p',workMore?'os-v1-schedule-conflict':'os-v1-note',workMore?'Partial coverage · more authorized items are available. Counts are only for loaded pages.':'All pages returned by the authorized work-items endpoint are loaded. Counts are not a cross-workspace portfolio or a transactional snapshot.');
+  coverage.setAttribute('role','status');panel.append(coverage);
+  const controls=make('div','os-v1-controls'),search=make('input','input'),mine=make('input'),bucket=make('select','os-v1-select');
+  search.type='search';search.value=overviewQuery;search.placeholder='Find board, task or assignee';search.setAttribute('aria-label','Search workspace work overview');mine.type='checkbox';mine.checked=overviewMine;mine.setAttribute('aria-label','Only my workspace work');
+  const mineLabel=make('label','os-v1-controls','Only my work');mineLabel.prepend(mine);
+  for(const [id,label] of [['all','All items'],['overdue','Overdue (not Done)'],['today','Due today (not Done)'],['blocked','Stuck'],['undated','No valid deadline (not Done)'],['done','Done']]){const o=make('option','',label);o.value=id;bucket.append(o);}
+  bucket.value=overviewFilter;bucket.setAttribute('aria-label','Workspace deadline filter');
+  controls.append(search,mineLabel,bucket,button('Refresh workspace work','os-v1-secondary',()=>run(e=>loadWork(e))));if(workMore)controls.append(button('Load more workspace items','os-v1-secondary',()=>run(e=>loadWork(e,true))));panel.append(controls);
+  const report=make('div');panel.append(report);body.append(panel);
+  function render(){
+   report.replaceChildren();const term=overviewQuery.trim().toLowerCase();
+   const unique=new Map();for(const i of workRows)unique.set(JSON.stringify([i.board_id,i.id]),i);
+   const selected=[...unique.values()].filter(i=>(!overviewMine||i.assigned_to_me===true)&&(!term||[i.name,i.board_name,i.owner].some(v=>String(v||'').toLowerCase().includes(term))));
+   const {totals,boards}=workspaceWorkSummary(selected,today);
+   const stats=make('div','os-v1-stats');for(const label of [totals.total+' items',totals.done+' Done',totals.blocked+' Stuck',totals.overdue+' overdue',totals.dueToday+' due today',totals.undated+' without valid deadline'])stats.append(make('span','',label));report.append(stats);
+   const rollup=make('div','table-wrap'),table=make('table','os-v1-table'),head=make('thead'),tr=make('tr');
+   for(const label of ['Board','Items','Done','Stuck','Overdue','Due today','No deadline']){const th=make('th','',label);th.scope='col';tr.append(th);}head.append(tr);table.append(head);const tbody=make('tbody');
+   for(const b of boards){const row=make('tr'),name=make('td');name.append(button(b.board_name,'os-v1-itemlink',()=>openBoard(b.board_id)));row.append(name);for(const n of [b.total,b.done,b.blocked,b.overdue,b.dueToday,b.undated])row.append(make('td','',String(n)));tbody.append(row);}
+   table.append(tbody);rollup.append(table);report.append(make('h3','','Board rollup'),make('p','os-v1-note','Board totals respond to search and Only my work; the deadline filter below changes the item list only.'),rollup);
+   const match=selected.filter(i=>{const s=workspaceWorkSummary([i],today).totals;return overviewFilter==='all'||overviewFilter==='overdue'&&s.overdue||overviewFilter==='today'&&s.dueToday||overviewFilter==='blocked'&&s.blocked||overviewFilter==='undated'&&s.undated||overviewFilter==='done'&&s.done;});
+   match.sort((a,b)=>String(a.due_date||'9999').localeCompare(String(b.due_date||'9999'))||String(a.name||'').localeCompare(String(b.name||'')));
+   report.append(make('h3','','Matching work · '+match.length+' items'));
+   if(!match.length)report.append(make('p','os-v1-note','No loaded items match these filters.'));
+   for(const i of match.slice(0,500)){const row=make('div','os-v1-schedule-row');row.append(button(i.name,'os-v1-itemlink',()=>openBoard(i.board_id,i.id)),make('span','',i.board_name),make('span','',i.owner||'Unassigned'),make('span','',String(i.status||'Not started')+' · '+String(i.due_date||'No deadline')));report.append(row);}
+   if(match.length>500)report.append(make('p','os-v1-note','Showing the first 500 matching items. Narrow the filters to see other items.'));
+  }
+  search.addEventListener('input',()=>{overviewQuery=search.value;render();});mine.addEventListener('change',()=>{overviewMine=mine.checked;render();});bucket.addEventListener('change',()=>{overviewFilter=bucket.value;render();});render();
+ }
  function draw(){
   body.replaceChildren();if(!ctx)return;cloudMenu.replaceChildren();
   const top=make('div','os-v1-controls');top.append(make('strong','',ctx.workspace.name+' · '+ctx.role),button(sessionActive?'Sign out':'Disconnect','os-v1-secondary',reset));
@@ -949,7 +999,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
    if(workspaceCatalog.can_create){cloudMenu.append(button('+ Workspace','nav',()=>{const name=ask('New isolated workspace name');if(!name)return;if(!window.confirm('Create a separate empty workspace? Existing boards stay in their current workspace.'))return;run(async e=>{const created=await homeApi('workspace_create',null,{name});workspaceCatalog=await homeApi('workspace_list');if(e===epoch)await switchWorkspace(created,e);});}),button('Rename workspace','nav',()=>{const target=workspaceCatalog.workspaces.find(w=>w.id===ctx.workspace.id);if(!target||target.role!=='owner')return;const name=ask('Workspace name',target.name);if(!name||name===target.name)return;run(async e=>{await homeApi('workspace_rename',null,{workspace_id:target.id,name});workspaceCatalog=await homeApi('workspace_list');if(e!==epoch)return;ctx.workspace={...ctx.workspace,name};draw();});}));}
   }
   cloudMenu.append(button('Home','nav',e=>{e.stopPropagation();openPanel('home');}),button('Favorites','nav',e=>{e.stopPropagation();openPanel('favorites');}),button('Recent boards','nav',e=>{e.stopPropagation();openPanel('recent');}),button('Search workspace','nav',e=>{e.stopPropagation();openPanel('search');}));
-  cloudMenu.append(button('Dashboards','nav',e=>{e.stopPropagation();openPanel('dashboards');}));
+  cloudMenu.append(button('Dashboards','nav',e=>{e.stopPropagation();openPanel('dashboards');}),button('Workspace work overview','nav',e=>{e.stopPropagation();go(view.id,'Connected boards');run(async ticket=>{overviewFilter='all';overviewMine=false;overviewQuery='';panelMode='work-overview';await loadWork(ticket);});}));
   cloudMenu.append(button('Inbox','nav',e=>{e.stopPropagation();openPanel('inbox');}));
   cloudMenu.append(button('My profile','nav',e=>{e.stopPropagation();openPanel('profile');}),button('Teams','nav',e=>{e.stopPropagation();openPanel('teams');}));
   if(ctx.role==='owner')cloudMenu.append(button('Administration','nav',e=>{e.stopPropagation();openPanel('admin');}),button('Templates','nav',e=>{e.stopPropagation();openPanel('templates');}),button('Recycle bin','nav',e=>{e.stopPropagation();openPanel('recycle');}));
@@ -967,6 +1017,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   }
   branch(null,root);cloudMenu.append(chooser);
   if(['home','favorites','recent','search'].includes(panelMode)){renderNavigation();return;}if(panelMode==='profile'){renderProfile();return;}if(panelMode==='teams'){renderTeams();return;}if(panelMode==='admin'){renderAdmin();return;}if(panelMode==='templates'){renderTemplates();return;}if(panelMode==='inbox'){renderInbox();return;}if(panelMode==='dashboards'){renderDashboards();return;}if(panelMode==='recycle'){renderRecycle();return;}
+  if(panelMode==='work-overview'){renderWorkOverview();return;}
   if(!snapshot||!active){body.append(make('h2','','Your workspace'),make('p','os-v1-note',ctx.boards?.length?'Select a board in the workspace sidebar.':'No boards yet. Create your first board to begin.'));return;}
   const s=snapshot,edit=s.editable===true;const actions=make('div','os-v1-controls os-v1-board-title');actions.append(make('h2','',s.board.name));const fav=navData.favorites.some(x=>x.id===s.board.id);const star=button(fav?'★':'☆','os-v1-favorite',()=>favoriteBoard(s.board.id));star.setAttribute('aria-label',fav?'Remove board from favorites':'Add board to favorites');star.setAttribute('aria-pressed',String(fav));actions.append(star);
   if(edit){

@@ -140,3 +140,14 @@ test('schedule baseline compares strict saved dates, handles missing values and 
  assert.deepEqual(summarizeScheduleVariance([{current,baseline},{current:'2026-12-05',baseline:'2026-12-06'},{current:'2026-12-07',baseline:'2026-12-07'},{current,baseline:null}]),{total:4,compared:3,late:1,early:1,onBaseline:1,missing:1,maxLateDays:2});
  assert.deepEqual(summarizeScheduleVariance([]),{total:0,compared:0,late:0,early:0,onBaseline:0,missing:0,maxLateDays:0});
 });
+
+test('workspace work rollup isolates board IDs, deduplicates paged items, and distinguishes deadline states',async()=>{
+ const {workspaceWorkSummary}=await import('../ui.mjs');
+ const row=(id,board,status,due)=>({id,board_id:board,board_name:'Same board name',status,due_date:due});
+ const rows=[row('a','one','Done','2026-12-01'),row('b','one','Stuck','2026-12-09'),row('c','one','Working on it','2026-12-10'),row('d','two','Not started',null),row('e','two','Custom','2026-02-30'),row('f','two','Working on it','2026-12-11')];
+ const before=JSON.stringify(rows),x=workspaceWorkSummary([...rows,rows[1]],'2026-12-10');
+ assert.deepEqual(x.totals,{total:6,done:1,blocked:1,overdue:1,dueToday:1,undated:2});
+ assert.equal(x.boards.length,2);assert.equal(x.boards[0].board_id,'one');assert.equal(x.boards[1].total,3);
+ assert.equal(JSON.stringify(rows),before);assert.throws(()=>workspaceWorkSummary(rows,'2026-02-30'),/Invalid report date/);
+ assert.equal(workspaceWorkSummary([], '2026-12-10').totals.total,0);
+});
