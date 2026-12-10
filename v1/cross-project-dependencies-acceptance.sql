@@ -1,0 +1,35 @@
+BEGIN;
+DO $$
+DECLARE w uuid;d uuid;b uuid;b2 uuid;g uuid;g2 uuid;i uuid;j uuid;k uuid;c uuid;c2 uuid;q jsonb;p jsonb;finger text;a text:=repeat('f',64);v text:=repeat('0',64);
+BEGIN
+ INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Dependency fixture') RETURNING id INTO w;
+ INSERT INTO os_v1.datasets(workspace_id,kind) VALUES(w,'active') RETURNING id INTO d;
+ INSERT INTO os_v1.memberships VALUES(w,'schedule-owner','owner'),(w,'schedule-viewer','viewer');
+ INSERT INTO os_v1.access_tokens(digest,workspace_id,principal_id,expires_at) VALUES(a,w,'schedule-owner',now()+interval '1 day'),(v,w,'schedule-viewer',now()+interval '1 day');
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Project A','workspace') RETURNING id INTO b;
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Project B','workspace') RETURNING id INTO b2;
+ INSERT INTO os_v1.groups(workspace_id,dataset_id,board_id,name) VALUES(w,d,b,'Tasks') RETURNING id INTO g;
+ INSERT INTO os_v1.groups(workspace_id,dataset_id,board_id,name) VALUES(w,d,b2,'Tasks') RETURNING id INTO g2;
+ INSERT INTO os_v1.items(workspace_id,dataset_id,board_id,group_id,name) VALUES(w,d,b,g,'First') RETURNING id INTO i;
+ INSERT INTO os_v1.items(workspace_id,dataset_id,board_id,group_id,name) VALUES(w,d,b2,g2,'Second') RETURNING id INTO j;
+ INSERT INTO os_v1.items(workspace_id,dataset_id,board_id,group_id,name) VALUES(w,d,b2,g2,'Third') RETURNING id INTO k;
+ INSERT INTO os_v1.columns(workspace_id,dataset_id,board_id,name,kind,position) VALUES(w,d,b,'Timeline','timeline',0) RETURNING id INTO c;
+ INSERT INTO os_v1.columns(workspace_id,dataset_id,board_id,name,kind,position) VALUES(w,d,b2,'Timeline','timeline',0) RETURNING id INTO c2;
+ INSERT INTO os_v1.cell_values(workspace_id,dataset_id,board_id,item_id,column_id,typed_value) VALUES(w,d,b,i,c,'{"start":"2026-12-10","end":"2026-12-12"}'),(w,d,b2,j,c2,'{"start":"2026-12-11","end":"2026-12-12"}'),(w,d,b2,k,c2,'{"start":"2026-12-12","end":"2026-12-13"}');
+ p:=jsonb_build_object('board_id',b2,'item_id',j,'predecessor_board_id',b,'predecessor_id',i);
+ BEGIN PERFORM os_v1.board_request_v21(v,w,d,NULL,'dependency_plan','{}');RAISE EXCEPTION 'viewer saw graph';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM os_v1.organization_request_v9(a,w,d,NULL,'cross_dependency_add',p,false,w,d);
+ PERFORM os_v1.board_request_v20(a,w,d,b2,'add_dependency',jsonb_build_object('item_id',k,'predecessor_id',j));
+ BEGIN PERFORM os_v1.board_request_v21(a,w,d,NULL,'cross_dependency_add',jsonb_build_object('board_id',b,'item_id',i,'predecessor_board_id',b2,'predecessor_id',k));RAISE EXCEPTION 'cycle allowed';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ q:=os_v1.board_request_v21(a,w,d,NULL,'dependency_plan','{}');
+ IF q->>'ok' IS DISTINCT FROM 'true' OR jsonb_array_length(q->'changes')<>2 THEN RAISE EXCEPTION 'wrong plan %',q;END IF;
+ finger:=q->>'fingerprint';
+ BEGIN PERFORM os_v1.board_request_v21(a,w,d,NULL,'dependency_apply','{"fingerprint":"stale"}');RAISE EXCEPTION 'stale preview accepted';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ q:=os_v1.board_request_v21(a,w,d,NULL,'dependency_apply',jsonb_build_object('fingerprint',finger));
+ IF q->>'updated' IS DISTINCT FROM '2' THEN RAISE EXCEPTION 'not applied';END IF;
+ IF (SELECT typed_value->>'start' FROM os_v1.cell_values x WHERE x.workspace_id=w AND x.item_id=k AND x.column_id=c2) IS DISTINCT FROM '2026-12-15' THEN RAISE EXCEPTION 'cascade wrong';END IF;
+ q:=os_v1.board_request_v21(a,w,d,NULL,'dependency_plan','{}');
+ IF jsonb_array_length(q->'changes')<>0 THEN RAISE EXCEPTION 'not settled';END IF;
+ PERFORM os_v1.board_request_v21(a,w,d,NULL,'cross_dependency_remove',p);
+END $$;
+ROLLBACK;
