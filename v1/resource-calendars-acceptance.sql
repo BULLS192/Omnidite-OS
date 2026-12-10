@@ -1,0 +1,30 @@
+BEGIN;
+DO $$
+DECLARE w uuid;d uuid;b uuid;g uuid;i uuid;c uuid;q jsonb;payload jsonb;a text:=repeat('6',64);v text:=repeat('7',64);
+BEGIN
+ INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Capacity fixture') RETURNING id INTO w;
+ INSERT INTO os_v1.datasets(workspace_id,kind) VALUES(w,'active') RETURNING id INTO d;
+ INSERT INTO os_v1.memberships VALUES(w,'capacity-owner','owner'),(w,'capacity-viewer','viewer');
+ INSERT INTO os_v1.access_tokens(digest,workspace_id,principal_id,expires_at) VALUES(a,w,'capacity-owner',now()+interval '1 day'),(v,w,'capacity-viewer',now()+interval '1 day');
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Project fixture','private') RETURNING id INTO b;
+ INSERT INTO os_v1.groups(workspace_id,dataset_id,board_id,name) VALUES(w,d,b,'Tasks') RETURNING id INTO g;
+ INSERT INTO os_v1.items(workspace_id,dataset_id,board_id,group_id,name) VALUES(w,d,b,g,'Task fixture') RETURNING id INTO i;
+ INSERT INTO os_v1.columns(workspace_id,dataset_id,board_id,name,kind,position) VALUES(w,d,b,'Assigned member','member',0) RETURNING id INTO c;
+ INSERT INTO os_v1.cell_values(workspace_id,dataset_id,board_id,item_id,column_id,typed_value) VALUES(w,d,b,i,c,'"capacity-owner"');
+ INSERT INTO os_v1.columns(workspace_id,dataset_id,board_id,name,kind,position) VALUES(w,d,b,'Estimated effort','time_minutes',1) RETURNING id INTO c;
+ INSERT INTO os_v1.cell_values(workspace_id,dataset_id,board_id,item_id,column_id,typed_value) VALUES(w,d,b,i,c,'90');
+ payload:=jsonb_build_object('principal_id','capacity-owner','weekly_minutes',jsonb_build_array(480,480,480,480,480,0,0),'date_overrides','{"2026-12-25":0}'::jsonb,'revision',0);
+ BEGIN PERFORM os_v1.board_request_v18(v,w,d,NULL,'resource_plan_read','{}');RAISE EXCEPTION 'viewer saw planner';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ q:=os_v1.organization_request_v6(a,w,d,NULL,'resource_calendar_save',payload,false,w,d);
+ IF q->>'revision' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'calendar not saved';END IF;
+ BEGIN PERFORM os_v1.board_request_v18(a,w,d,NULL,'resource_calendar_save',payload);RAISE EXCEPTION 'stale create';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ BEGIN PERFORM os_v1.board_request_v18(a,w,d,NULL,'resource_calendar_save',payload||'{"revision":1,"weekly_minutes":[1441,0,0,0,0,0,0]}');RAISE EXCEPTION 'invalid capacity';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ q:=os_v1.board_request_v18(a,w,d,NULL,'resource_plan_read','{}');
+ IF q->'calendars'->0->'date_overrides'->>'2026-12-25' IS DISTINCT FROM '0' OR q->'tasks'->0->>'effort' IS DISTINCT FROM '90' OR q->'tasks'->0->>'member_id' IS DISTINCT FROM 'capacity-owner' THEN RAISE EXCEPTION 'incorrect capacity projection';END IF;
+ q:=os_v1.board_request_v18(a,w,d,NULL,'resource_calendar_save',payload||'{"revision":1}');
+ IF q->>'revision' IS DISTINCT FROM '2' THEN RAISE EXCEPTION 'revision not advanced';END IF;
+END $$;
+SET LOCAL ROLE os_v1_api;
+DO $$ BEGIN BEGIN PERFORM count(*) FROM os_v1.resource_calendars;RAISE EXCEPTION 'direct calendar access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;END $$;
+RESET ROLE;
+ROLLBACK;

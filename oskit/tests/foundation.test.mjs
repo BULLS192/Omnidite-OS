@@ -151,3 +151,14 @@ test('workspace work rollup isolates board IDs, deduplicates paged items, and di
  assert.equal(JSON.stringify(rows),before);assert.throws(()=>workspaceWorkSummary(rows,'2026-02-30'),/Invalid report date/);
  assert.equal(workspaceWorkSummary([], '2026-12-10').totals.total,0);
 });
+
+test('resource capacity respects explicit weekday calendars, overrides and integer allocation',async()=>{
+ const {resourceCapacityPlan}=await import('../ui.mjs');
+ const calendar={principal_id:'a',weekly_minutes:[480,480,480,480,480,0,0],date_overrides:{'2026-12-09':0}};
+ const base={board_id:'b',board_name:'Board',member_id:'a',status:'Working on it',timeline:{start:'2026-12-07',end:'2026-12-11'}};
+ const tasks=[{...base,id:'1',name:'One',effort:1921},{...base,id:'2',name:'Two',effort:240},{...base,id:'3',name:'Done',effort:600,status:'Done'},{...base,id:'4',name:'No calendar',effort:60,member_id:'b'},{...base,id:'5',name:'Unknown effort',effort:null}];
+ const x=resourceCapacityPlan([...tasks,tasks[0]],[calendar],'2026-12-07','2026-12-11');
+ assert.equal(x.members[0].capacity,1920);assert.equal(x.members[0].demand,2161);assert.equal(x.members[0].overbookedDays,4);assert.equal(x.members[0].days['2026-12-09'].available,0);assert.equal(x.members[0].days['2026-12-09'].demand,0);assert.equal(x.issues.length,2);
+ assert.equal(resourceCapacityPlan(tasks,[calendar],'2026-12-07','2026-12-07').members[0].demand,541);
+ assert.throws(()=>resourceCapacityPlan(tasks,[calendar],'2026-12-10','2026-12-01'),/Invalid planning window/);
+});
