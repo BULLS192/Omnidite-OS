@@ -1256,13 +1256,17 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
     if(edit)entry.append(button('Reply','os-v1-secondary',()=>{const reply=ask('Reply to update');if(reply)mutate('post_update',{item_id:i.id,parent_id:u.id,body:reply});}));
     section.append(entry);if(level<15)thread(u.id,level+1);
    }}thread(null);
-   section.append(make('h4','','Approvals'),make('p','os-v1-note','Recorded decisions are separate from task status. A different workspace owner must approve or reject; requesters may withdraw. Item content is not frozen by approval.'));
+   section.append(make('h4','','Approvals'),make('p','os-v1-note','A different workspace owner must approve or reject; requesters may withdraw. An optional completion gate requires fresh approval of the saved item evidence before Done and blocks edits to completed item cells, title, attachments and dependencies until reopened.'));
    const approvalPanel=make('div','os-v1-settings-panel');
    const boardId=active,itemId=i.id;
    async function loadApprovals(e){const data=await api('approval_list',boardId,{item_id:itemId});if(e!==epoch||!section.isConnected||active!==boardId)return;
     approvalPanel.replaceChildren();
     approvalPanel.append(button('Refresh approval history','os-v1-secondary',()=>run(loadApprovals)));
     async function send(ticket,operation,payload){await api(operation,boardId,{item_id:itemId,...payload});await loadApprovals(ticket);}
+    if(data.gate){const g=data.gate;approvalPanel.append(make('strong',g.required&&!g.satisfied?'os-v1-schedule-conflict':'os-v1-note',g.required?(g.satisfied?'Completion gate: current approval verified':'Completion gate: independent approval required'):'Completion gate: not required'));
+     if(g.recorded_at)approvalPanel.append(make('p','os-v1-note',g.reason+' · '+g.recorded_by+' · '+new Date(g.recorded_at).toLocaleString()));
+     if(g.can_manage)approvalPanel.append(button(g.required?'Disable completion gate':'Require approval before Done','os-v1-secondary',()=>{const reason=ask(g.required?'Reason to waive gate':'Reason to require approval');if(reason)run(e=>send(e,'approval_gate_set',{required:!g.required,reason}));}));
+    }
     if(data.can_request)approvalPanel.append(button('Request approval','os-v1-primary',()=>{const note=ask('What should the reviewer approve?');if(note)run(e=>send(e,'approval_request',{note}));}));
     if(!data.requests.length)approvalPanel.append(make('p','os-v1-note','No approval requests recorded.'));
     for(const r of data.requests){const row=make('div','os-v1-team-card');row.append(make('strong','',r.decision.toUpperCase()),make('p','',r.request_note),make('p','os-v1-note','Requested by '+r.requested_by+' · '+new Date(r.requested_at).toLocaleString()));
