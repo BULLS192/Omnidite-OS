@@ -778,6 +778,22 @@ export function resourceCapacityPlan(tasks,calendars,from,to){
  for(const r of rows.values())for(const day of Object.values(r.days)){const over=day.demand-day.available;if(over>0){r.overbookedDays++;r.peakOverload=Math.max(r.peakOverload,over);}}
  return {members:[...rows.values()].sort((a,b)=>b.overbookedDays-a.overbookedDays||b.demand-a.demand||a.principal_id.localeCompare(b.principal_id)),issues};
 }
+// Governance analysis is a planning projection of explicit typed cells, not a ledger.
+export function governanceAnalysis(rows){
+ const risks=[],goals=[],budgets=[],currencies=new Map();
+ const rating=n=>Number.isInteger(n)&&n>=1&&n<=5;
+ const amount=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1e12;
+ for(const r of rows){
+  if(r.risk){const {probability,impact}=r.risk,score=rating(probability)&&rating(impact)?probability*impact:null;
+   risks.push({id:r.id,score,severity:score===null?'Unassessed':score>=15?'High':score>=8?'Medium':'Low',closed:r.status==='Done'});}
+  if(r.goal){const {target,current,unit}=r.goal;const progress=amount(target)&&target>0&&amount(current)&&typeof unit==='string'&&unit.trim()?current/target*100:null;goals.push({id:r.id,progress,unit});}
+  if(r.budget){const {planned,actual,currency}=r.budget,code=typeof currency==='string'?currency.trim().toUpperCase():'',valid=/^[A-Z]{3}$/.test(code)&&amount(planned)&&amount(actual);
+   budgets.push({id:r.id,currency:code,variance:valid?actual-planned:null});
+   if(valid){const bucket=currencies.get(code)||{currency:code,planned:0,actual:0,count:0};bucket.planned+=planned;bucket.actual+=actual;bucket.count++;currencies.set(code,bucket);}
+  }
+ }
+ return {risks,goals,budgets,currencies:[...currencies.values()].sort((a,b)=>a.currency.localeCompare(b.currency)).map(c=>({...c,variance:c.actual-c.planned}))};
+}
 export function weekdaysInRange(start,end){
  const a=Date.parse(start),b=Date.parse(end);
  if(!Number.isFinite(a)||!Number.isFinite(b)||a>b)return 0;
@@ -1199,14 +1215,17 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   const filtered=i=>(!filter||stateOf(i)===filter)&&(!query||[i.name,...s.columns.map(c=>['member','team'].includes(c.kind)?assignmentName(c,val(i,c)):formatValue(val(i,c))),...[...(s.connections||[])].filter(z=>z.item_id===i.id).map(z=>z.target_name)].some(v=>String(v).toLowerCase().includes(query.toLowerCase())));
   const order=(a,b)=>sort==='Name'?a.name.localeCompare(b.name):sort==='Due date'?String(val(a,dueCol)||'9999').localeCompare(String(val(b,dueCol)||'9999')):(a.position??0)-(b.position??0)||a.id.localeCompare(b.id);
   const visible=s.items.filter(filtered).sort(order);
+  const exactCol=(name,kind)=>s.columns.find(c=>c.name.toLowerCase()===name&&c.kind===kind);
+  const governanceColumns={probability:exactCol('probability','rating'),impact:exactCol('impact','rating'),target:exactCol('target','number'),current:exactCol('current value','number'),unit:exactCol('unit','text'),planned:exactCol('planned amount','number'),actual:exactCol('actual amount','number'),currency:exactCol('currency','text')};
+  const riskReady=!!(governanceColumns.probability&&governanceColumns.impact),goalReady=!!(governanceColumns.target&&governanceColumns.current&&governanceColumns.unit),budgetReady=!!(governanceColumns.planned&&governanceColumns.actual&&governanceColumns.currency);
   const visibleIds=new Set(visible.map(i=>i.id));for(const i of visible){let p=i.parent_id;const seen=new Set();while(p&&!seen.has(p)){seen.add(p);visibleIds.add(p);p=s.items.find(x=>x.id===p)?.parent_id;}}
-  const tabs=make('div','os-v1-views');for(const m of ['Table','Kanban','Timeline','Calendar','Cards','Chart','Gantt','Workload','Pivot','My Work']){const tab=button(m,'os-v1-tab'+(m===mode?' active':''),()=>{chosen.clear();selectedView=null;hiddenColumns.clear();if(m==='My Work')run(e=>loadWork(e));else{mode=m;draw();}});tab.setAttribute('aria-pressed',String(m===mode&&!selectedView));tabs.append(tab);}body.append(tabs);
+  const tabs=make('div','os-v1-views');for(const m of ['Table','Kanban','Timeline','Calendar','Cards','Chart','Gantt','Workload','Pivot','My Work',...((riskReady||goalReady||budgetReady||mode==='Governance')?['Governance']:[])]){const tab=button(m,'os-v1-tab'+(m===mode?' active':''),()=>{chosen.clear();selectedView=null;hiddenColumns.clear();if(m==='My Work')run(e=>loadWork(e));else{mode=m;draw();}});tab.setAttribute('aria-pressed',String(m===mode&&!selectedView));tabs.append(tab);}body.append(tabs);
   const saved=s.saved_views||[],shared=s.shared_views||[],viewBar=make('div','os-v1-controls os-v1-saved-views');viewBar.append(make('span','os-v1-note','Personal views'));
   function openSaved(v){selectedView=v.id;mode=v.kind;query=v.settings.query;filter=v.settings.filter;sort=v.settings.sort;hiddenColumns=new Set(v.settings.hidden);if(mode==='Pivot'){pivotGroup=v.settings.pivot_group||'status';pivotNumeric=v.settings.pivot_numeric||'';}if(mode==='Workload'){capacityStart=v.settings.capacity_start||'';capacityEnd=v.settings.capacity_end||'';capacityPerDay=v.settings.capacity_per_day||1;}chosen.clear();draw();}
   for(const savedView of saved){const tab=button(savedView.name,'os-v1-tab'+(selectedView===savedView.id?' active':''),()=>openSaved(savedView));tab.setAttribute('aria-pressed',String(selectedView===savedView.id));viewBar.append(tab);}
   viewBar.append(make('span','os-v1-note','Shared views'));
   for(const v of shared){const tab=button(v.name,'os-v1-tab'+(selectedView===v.id?' active':''),()=>openSaved(v));tab.setAttribute('aria-pressed',String(selectedView===v.id));viewBar.append(tab);}
-  if(mode!=='My Work'){
+  if(mode!=='My Work'&&mode!=='Governance'){
    const settings=()=>({query:query.slice(0,120),filter,sort,hidden:[...hiddenColumns].filter(id=>s.columns.some(c=>c.id===id))});
    const sharedSettings=()=>({...settings(),...(mode==='Pivot'?{pivot_group:pivotGroup,pivot_numeric:pivotNumeric}:{}),...(mode==='Workload'&&capacityStart&&capacityEnd?{capacity_start:capacityStart,capacity_end:capacityEnd,capacity_per_day:capacityPerDay}:{})});
    if(!['Gantt','Workload','Pivot'].includes(mode))viewBar.append(button('Save as view','os-v1-secondary',()=>{const name=ask('Personal view name');if(!name)return;run(async e=>{const v=await api('save_view',active,{name,kind:mode,settings:settings()});if(e!==epoch)return;selectedView=v.id;await refresh(e);});}));
@@ -1282,6 +1301,20 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
    if(!statusCol){boardArea.append(make('p','os-v1-note','Add a status column to enable Kanban.'));return;}
    const lanes=make('div','os-v1-kanban');for(const status of statuses){const lane=make('section','os-v1-lane');const laneTitle=make('h3','os-v1-'+statusCss(status),status);laneTitle.style.borderLeft='4px solid '+statusLabelColor(statusCol,status);lane.append(laneTitle);lane.addEventListener('dragover',e=>{if(edit&&drag)e.preventDefault();});lane.addEventListener('drop',e=>{e.preventDefault();if(edit&&drag){const id=drag;drag=null;mutate('set_cell',{item_id:id,column_id:statusCol.id,value:status});}});
    for(const i of visible.filter(i=>stateOf(i)===status)){const card=make('article','os-v1-task-card');card.draggable=edit;card.addEventListener('dragstart',e=>{drag=i.id;e.dataTransfer?.setData('text/plain',i.id);});card.addEventListener('dragend',()=>{drag=null;});card.append(button(i.name,'os-v1-itemlink',()=>itemDetails(i)),make('p','',assignee(i)),make('p','',String(val(i,dueCol)||'No deadline')));if(edit)card.append(select('Connected Kanban status for '+i.name,statuses.map(v=>[v,v]),status,v=>mutate('set_cell',{item_id:i.id,column_id:statusCol.id,value:v})));lane.append(card);}lanes.append(lane);}boardArea.append(lanes);return;
+  }
+  if(mode==='Governance'){
+   const panel=make('section','os-v1-settings-panel');panel.append(make('h3','','Governance insights'),make('p','os-v1-note','Calculated from visible items and the exact starter-column names and types. Missing data is not assumed to be zero. Planning estimates only; no exchange rates, ledger entries or automated escalation.'));
+   const gc=governanceColumns,result=governanceAnalysis(visible.map(i=>({id:i.id,status:stateOf(i),...(riskReady?{risk:{probability:val(i,gc.probability),impact:val(i,gc.impact)}}:{}),...(goalReady?{goal:{target:val(i,gc.target),current:val(i,gc.current),unit:val(i,gc.unit)}}:{}),...(budgetReady?{budget:{planned:val(i,gc.planned),actual:val(i,gc.actual),currency:val(i,gc.currency)}}:{})})));
+   const fmt=n=>Number(n).toLocaleString(undefined,{maximumFractionDigits:4});
+   const add=(id,detail,warn=false)=>{const i=s.items.find(x=>x.id===id);if(!i)return;const row=make('div','os-v1-navigation-row');row.append(button(i.name,'os-v1-itemlink',()=>itemDetails(i)),make('span',warn?'os-v1-schedule-conflict':'os-v1-note',detail));panel.append(row);};
+   if(riskReady){const open=result.risks.filter(r=>!r.closed);panel.append(make('h4','','Risk exposure'),make('p','os-v1-note','Probability × impact, each 1–5; High ≥ 15, Medium 8–14, Low 1–7. Done marks closed, not proof of mitigation.'),make('strong','',open.filter(r=>r.severity==='High').length+' open high risks · '+open.filter(r=>r.score===null).length+' open unassessed'));
+    for(const r of [...result.risks].sort((a,b)=>Number(a.closed)-Number(b.closed)||(b.score??-1)-(a.score??-1)))add(r.id,r.severity+(r.score===null?'':' · '+r.score+'/25')+(r.closed?' · Done':''),!r.closed&&r.severity==='High');}
+   if(goalReady){panel.append(make('h4','','Objective measurement'),make('p','os-v1-note','Increasing targets only. Current ÷ positive target; no combined percentage across units.'));for(const r of result.goals)add(r.id,r.progress===null?'Unmeasured':fmt(r.progress)+'% of target · '+r.unit);}
+   if(budgetReady){panel.append(make('h4','','Budget variance'),make('p','os-v1-note','Actual minus planned: positive means over budget. Only complete nonnegative amounts and three-letter currency codes are grouped. Currency codes are not independently validated; no mixed-currency totals.'));
+    for(const c of result.currencies)panel.append(make('p',c.variance>0?'os-v1-schedule-conflict':'os-v1-note',c.currency+' · Planned '+fmt(c.planned)+' · Actual '+fmt(c.actual)+' · Variance '+fmt(c.variance)+' · '+c.count+' items'));
+    panel.append(make('p','os-v1-note',result.budgets.filter(b=>b.variance===null).length+' incomplete budget rows'));for(const b of result.budgets)add(b.id,b.variance===null?'Incomplete budget data':b.currency+' variance '+fmt(b.variance),b.variance>0);}
+   if(!riskReady&&!goalReady&&!budgetReady)panel.append(make('p','os-v1-note','Create a governance starter board or configure its matching columns.'));
+   boardArea.append(panel);return;
   }
   if(mode==='Pivot'){
    const panel=make('section','os-v1-settings-panel');panel.append(make('h3','','Pivot summary'),make('p','os-v1-note','Aggregates the current filtered board. Blank numeric cells are excluded from sums and averages.'));

@@ -162,3 +162,9 @@ test('resource capacity respects explicit weekday calendars, overrides and integ
  assert.equal(resourceCapacityPlan(tasks,[calendar],'2026-12-07','2026-12-07').members[0].demand,541);
  assert.throws(()=>resourceCapacityPlan(tasks,[calendar],'2026-12-10','2026-12-01'),/Invalid planning window/);
 });
+
+test('governance calculations exclude unknowns, separate currencies and score risk',async()=>{
+ const {governanceAnalysis}=await import('../ui.mjs');
+ const rows=[{id:'1',status:'Working on it',risk:{probability:5,impact:4},goal:{target:100,current:125,unit:'items'},budget:{currency:'USD',planned:100,actual:130}},{id:'2',status:'Done',risk:{probability:4,impact:4},budget:{currency:'SGD',planned:100,actual:70}},{id:'3',risk:{probability:0,impact:5},goal:{target:0,current:10,unit:'items'},budget:{currency:'USD',planned:100,actual:null}},{id:'4',budget:{currency:'USD',planned:50,actual:40}}];
+ const x=governanceAnalysis(rows);assert.equal(x.risks[0].severity,'High');assert.equal(x.risks[1].closed,true);assert.equal(x.risks[2].score,null);assert.equal(x.goals[0].progress,125);assert.equal(x.goals[1].progress,null);assert.equal(x.budgets[2].variance,null);assert.deepEqual(x.currencies,[{currency:'SGD',planned:100,actual:70,count:1,variance:-30},{currency:'USD',planned:150,actual:170,count:2,variance:20}]);
+});
