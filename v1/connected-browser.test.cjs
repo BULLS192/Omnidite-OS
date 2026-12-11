@@ -153,8 +153,8 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await board.getByRole('button',{name:'+ Column',exact:true}).click();
   await board.getByLabel('New column name').fill('Rating');
   await board.getByLabel('Search column types').fill('rating');
-  assert.equal(await board.getByLabel('Column type').locator('option').count(),1);
-  await board.getByLabel('Column type').selectOption('rating');
+  assert.equal(await board.getByLabel('Column type',{exact:true}).locator('option').count(),1);
+  await board.getByLabel('Column type',{exact:true}).selectOption('rating');
   await board.getByRole('button',{name:'Create column'}).click();
   await board.getByLabel('Rating for Inline fixture item').fill('4');
   await board.getByLabel('Rating for Inline fixture item').press('Tab');
@@ -176,7 +176,7 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
   await board.getByRole('button',{name:'+ Column',exact:true}).click();
   await board.getByLabel('New column name').fill('Department');
-  await board.getByLabel('Column type').selectOption('dropdown');
+  await board.getByLabel('Column type',{exact:true}).selectOption('dropdown');
   await board.getByRole('button',{name:'Create column'}).click();
   await board.getByLabel('Department for Renamed fixture item',{exact:true}).selectOption('Option 2');
   await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
@@ -199,7 +199,7 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
 
   async function addColumn(name,type){
    await board.getByRole('button',{name:'+ Column',exact:true}).click();
-   await board.getByLabel('New column name').fill(name);await board.getByLabel('Column type').selectOption(type);
+   await board.getByLabel('New column name').fill(name);await board.getByLabel('Column type',{exact:true}).selectOption(type);
    await board.getByRole('button',{name:'Create column'}).click();await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
   }
   await board.getByRole('button',{name:'Workdocs',exact:true}).click();
