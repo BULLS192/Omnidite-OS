@@ -2,6 +2,8 @@ const assert=require('node:assert/strict');
 const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
 (async()=>{
  const {startGateway}=await import('./board-gateway.mjs');
+ const screenshotDir=process.env.OS_V2_SCREENSHOTS_DIR;if(screenshotDir)require('node:fs').mkdirSync(screenshotDir,{recursive:true});
+ async function screenshot(page,name){if(screenshotDir)await page.screenshot({path:require('node:path').join(screenshotDir,name+'.png'),animations:'disabled'});}
  const server=await startGateway({...process.env,OS_V1_BOARD_ENABLED:'true',OS_V1_BOARD_PORT:'8793'});
  let browser;
  try{
@@ -164,6 +166,20 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await board.getByLabel('Board description').fill('Fixture board description');
   await board.getByRole('button',{name:'Save board settings'}).click();
   await board.getByText('Fixture board description',{exact:true}).waitFor();
+  if(screenshotDir){
+   const theme=page.getByRole('combobox',{name:'Appearance theme'});
+   await page.setViewportSize({width:1440,height:900});await page.locator('.shell main').evaluate(el=>el.scrollTop=0);await screenshot(page,'01-board-dark-1440');
+   await theme.selectOption('light');await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+   assert.equal(await page.locator('html').getAttribute('data-os-theme'),'light');await screenshot(page,'02-board-light-1440');
+   await page.setViewportSize({width:1920,height:1080});await screenshot(page,'03-board-light-1920');
+   await page.setViewportSize({width:390,height:844});
+   const toggle=page.getByRole('button',{name:'Toggle workspace navigation'});if(await page.locator('.sidebar').isVisible())await toggle.click();
+   assert.equal(await page.locator('.sidebar').isVisible(),false);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   await screenshot(page,'04-board-light-390');
+   await page.setViewportSize({width:1440,height:900});if(!await page.locator('.sidebar').isVisible())await toggle.click();
+   await theme.selectOption('dark');await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  }
   await board.getByRole('button',{name:'+ Column',exact:true}).click();
   await board.getByLabel('New column name').fill('Rating');
   await board.getByLabel('Search column types').fill('rating');
@@ -372,6 +388,7 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await board.locator('[data-widget="remaining"]').waitFor();
   await board.locator('[data-widget="progress"]').waitFor();
   await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  if(screenshotDir){await page.locator('.shell main').evaluate(el=>el.scrollTop=0);await screenshot(page,'05-dashboard-dark-1440');}
 
   await sidebar.getByRole('button',{name:'▤ Fixture board',exact:true}).click();
   await board.getByRole('heading',{name:'Fixture board',exact:true}).waitFor();
