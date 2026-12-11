@@ -329,7 +329,13 @@ export function mountAppearance(main,make,button){
  const theme=make('select','os-v1-theme-select');theme.setAttribute('aria-label','Appearance theme');
  for(const [v,label] of [['system','System theme'],['light','Light mode'],['dark','Dark mode']]){const o=make('option','',label);o.value=v;theme.append(o);}
  const profile=button('Profile','os-v1-account-avatar',()=>onProfile?.());profile.setAttribute('aria-label','Open my profile');profile.hidden=true;
- holder.append(theme,profile);main.querySelector('.topbar')?.append(holder);
+ // V2-A density is a device-local presentation preference, not a shared board setting.
+ const density=make('select','os-v2-density-select');density.setAttribute('aria-label','Interface density');density.title='Board density (this browser)';
+ for(const [v,label] of [['compact','Compact'],['standard','Standard'],['comfortable','Comfortable']]){const o=make('option','',label);o.value=v;density.append(o);}
+ function applyDensity(value){const normalized=['compact','standard','comfortable'].includes(value)?value:'standard';density.value=normalized;document.documentElement.dataset.osDensity=normalized;try{localStorage.setItem('omnidite.os.v2.density',normalized);}catch{}}
+ let savedDensity='standard';try{savedDensity=localStorage.getItem('omnidite.os.v2.density');}catch{}
+ applyDensity(savedDensity);density.addEventListener('change',()=>applyDensity(density.value));
+ holder.append(theme,density,profile);main.querySelector('.topbar')?.append(holder);
  let onTheme=null,onProfile=null;
  function apply(value){preference=normalizeTheme(value);theme.value=preference;document.documentElement.dataset.osTheme=preference==='system'?(media.matches?'dark':'light'):preference;document.documentElement.style.colorScheme=document.documentElement.dataset.osTheme;try{localStorage.setItem(APPEARANCE_KEY,preference);}catch{}}
  theme.addEventListener('change',()=>{apply(theme.value);onTheme?.(preference);});
@@ -1136,7 +1142,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  }
  function draw(){
   body.replaceChildren();if(!ctx)return;cloudMenu.replaceChildren();
-  const top=make('div','os-v1-controls');top.append(make('strong','',ctx.workspace.name+' · '+ctx.role),button(sessionActive?'Sign out':'Disconnect','os-v1-secondary',reset));
+  const top=make('div','os-v1-controls os-v2-workspace-toolbar');top.append(make('strong','',ctx.workspace.name+' · '+ctx.role),button(sessionActive?'Sign out':'Disconnect','os-v1-secondary',reset));
   if(ctx.role==='owner'&&panelMode==='boards'){
    top.append(button('+ Folder','os-v1-secondary',()=>{const name=ask('Folder name');if(name)run(async e=>{await api('create_folder',null,{name});const next=await api('context');if(e!==epoch)return;ctx=next;await refresh(e);});}),button('+ Board','os-v1-primary',()=>{const name=ask('Board name');if(name)run(async e=>{const v=await api('create_board',null,{name});active=v.id;panelMode='boards';await refresh(e);});}));
   }body.append(top);
