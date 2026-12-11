@@ -1,18 +1,27 @@
-# Omnidite OS V2-A — Professional application foundation
-Founder authorized launch on 2026-12-11. Extends issue #5 and EPM-01–15; no competing branch or replacement backend. V2 is a product modernization designation, not an accepted release version.
+# Omnidite OS V2-A/B — Professional application foundation and work management
+Founder authorized V2-A/B completion on 2026-12-11. Extends issue #5 and EPM-01–15; no competing branch or replacement backend. V2 is a modernization designation, not a completed release version.
 
-| Milestone | Current evidence | Exit criteria |
+## Acceptance register
+| Milestone | Current evidence | Remaining exit criteria |
 |---|---|---|
-| V2-01 | Initial EPM audit and code inventory recorded | Complete competitor capability-by-capability evidence, authenticated walkthrough, gaps mapped to existing implementation, explicit unknowns |
-| V2-02 | Connected design tokens and density control committed | Both themes, consistent typography and spacing, contrast/focus review, responsive states, persisted appearance; acceptance screenshots |
-| V2-03 | First visual shell pass committed | Full-screen desktop, resizable/collapsible navigation, coherent hierarchy, accessible global actions, no horizontal page overflow, mobile navigation |
-| V2-04 | First board and workspace style pass committed | Reconcile sidebar hierarchy and contextual actions, compact toolbar, meaningful empty/loading/error states, view switching and editable settings, real data |
-| V2-05 | Outstanding | Keyboard grid navigation, fast inline editing, column resizing/reordering, selection/bulk operations, paste validation and reversible changes with conflict protection |
+| V2-01 | Initial EPM audit and code inventory | Complete competitor capability evidence, authenticated walkthrough, gap mapping |
+| V2-02 | Design tokens, themes and browser-local density control | Review synthetic desktop/mobile screenshots, contrast, typography, and consistency |
+| V2-03 | Connected full-screen shell, keyboard/pointer sidebar resize, collapse and persistence | Visual review and responsive acceptance across routes |
+| V2-04 | Workspace/board style and controls; contextual navigation, quick-create and board discovery candidate | Validate exact candidate, review real-data layout, all route states and controls |
+| V2-05 | Arrow grid navigation, inline edits, guarded column minimum width, multi-row typed field editing, TSV copy | Drag reorder, rectangular paste validation, reversible changes and conflict protection; complete keyboard audit |
+| V2-06 | Existing supported native column catalog searchable | Audit remaining column types, rendering, editing, validation and compatibility |
+| V2-07 | Existing configuration, relationships and guarded presentation | Comprehensive configuration and relationship edge-case acceptance |
+| V2-08 | Existing configurable views and shared views | Verify all required view types, independent filters/sort/group settings and persistence |
+| V2-09 | Existing task detail, documents, updates; inline reply form | Full task detail/collaboration/document workflows and access tests |
+| V2-10 | Existing search, filters, templates, My Work; board discovery candidate | Complete global discovery and personal-work/template acceptance |
 
-Initial commits: 29714c9 (CSS design tokens and connected shell), d3bbf46 (browser-local compact/standard/comfortable control), f4236c8 (reload persistence test), edd174d (authenticated density token fixture). No schema or data mutation; existing API and access rules retained. Density is local to browser and applies to connected workspace presentation; not a shared preference or cross-device setting. Existing dashboard widgets are restyled, not a new dashboard builder.
+## Verified production increments
+- 27f15d8acbf2f536daa863d606e23138be4e2b7e: CI [48782383215](https://github.com/BULLS192/Omnidite-OS/actions/runs/48782383215) passed. Production dpl_3SkggUpqZFq4CpYkTuYRfZ7CCVLD READY, os.omnidite.com alias verified. Includes drawer/Disconnect correction, sidebar and column resize, grid keys, searchable catalog, inline replies. Migration 033 applied on dedicated OS database; verified restrictive membership policy, forced RLS, API execute grant and no direct API read or executor update/delete on suspension table. No business-record or membership changes.
+- 2b0eafc44e8f2125a88f29a81ddd7e531d542243: CI [48783407704](https://github.com/BULLS192/Omnidite-OS/actions/runs/48783407704) passed. Production dpl_wnYimMNMnxeDUNrkANYB8tj426Tn READY and exact alias verified. Adds atomic same-field typed bulk edit/clear across selected rows and spreadsheet-safe TSV copy. This is not rectangular spreadsheet paste or undo. No additional migration.
+- Candidate: project navigation prioritized, workspace board filter, contextual folder/board actions, quick item creation, authenticated synthetic visual captures. Exact CI and deployment evidence required before release.
 
 ## Release gates
-Use exact head isolated foundation CI, including SQL and authenticated browser fixtures; preserve migration 033 release sequencing and verify production migrations before any promotion. Capture actual desktop 1440x900 and 1920x1080, mobile 390x844, light/dark screenshots with synthetic fixtures; assess density, readable content, overflow, menu discoverability, interaction and accessibility. Verify actual production alias and authenticated read-only smoke after approved release. No previews, paid services, real archive import or R2 expansion. No premature milestone closure.
+Use exact head isolated foundation CI, including SQL and authenticated browser fixtures. Capture desktop 1440x900 and 1920x1080, mobile 390x844, light/dark screenshots from disposable fixtures only. Review actual screenshots; artifact generation alone does not constitute visual acceptance. Verify production alias and authenticated read-only smoke after release. No previews, paid services, actual archive import or R2 expansion. No premature milestone closure.
 
-## Next work
-Finish V2-02/03 with meaningful navigation and responsive visual review; implement V2-04 contextual workspace and board controls; then V2-05 keyboard grid and safe editing. Keep issue #5 as canonical tracker and preserve existing Phase 1 implementation/acceptance evidence. Dashboard builder is V2-15–17, but shared design primitives must support it. PM before CRM and ERP.
+## Continuation
+Issue #5 remains canonical. Continue V2-01–10 before Phase C. Sidebar width and density are browser-local. Column resizing controls minimum width, not absolute width. Bulk edits are restricted to supported writable types and selected filtered items. Global cross-workspace discovery is not implied by workspace board search. Preserve existing Phase 1 evidence and HQ integration; PM before CRM and ERP. Full A/B acceptance remains open.
