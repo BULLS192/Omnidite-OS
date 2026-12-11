@@ -1,0 +1,30 @@
+BEGIN;
+DO $$
+DECLARE w uuid;d uuid;child uuid;child_d uuid;private_board uuid;visible_board uuid;foreign_w uuid;q jsonb;p jsonb;a text:=repeat('5',64);v text:=repeat('6',64);
+BEGIN
+ INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Grant home') RETURNING id INTO w;
+ INSERT INTO os_v1.datasets(workspace_id,kind) VALUES(w,'active') RETURNING id INTO d;
+ INSERT INTO os_v1.memberships VALUES(w,'grant-owner','owner'),(w,'grant-viewer','viewer');
+ INSERT INTO os_v1.access_tokens(digest,workspace_id,principal_id,expires_at) VALUES(a,w,'grant-owner',now()+interval '1 day'),(v,w,'grant-viewer',now()+interval '1 day');
+ q:=os_v1.organization_request_v13(a,w,d,NULL,'workspace_create','{"name":"Grant target"}',false,w,d);child:=(q->>'id')::uuid;child_d:=(q->>'dataset_id')::uuid;
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(child,child_d,'Private','private') RETURNING id INTO private_board;
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(child,child_d,'Visible','workspace') RETURNING id INTO visible_board;
+ INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Foreign') RETURNING id INTO foreign_w;
+ p:=jsonb_build_object('workspace_id',child,'principal_id','grant-viewer','role','viewer');
+ BEGIN PERFORM os_v1.organization_request_v13(v,w,d,NULL,'workspace_member_grant',p,false,w,d);RAISE EXCEPTION 'viewer granted access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM os_v1.organization_request_v13(a,w,d,NULL,'workspace_member_grant',p||'{"role":"editor"}',false,w,d);RAISE EXCEPTION 'home viewer elevated';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ BEGIN PERFORM os_v1.organization_request_v13(a,w,d,NULL,'workspace_member_grant',p||jsonb_build_object('workspace_id',foreign_w),false,w,d);RAISE EXCEPTION 'foreign grant';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ q:=os_v1.organization_request_v13(a,w,d,NULL,'workspace_grant_candidates',jsonb_build_object('workspace_id',child),false,w,d);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(q->'members') z WHERE z->>'principal_id'='grant-viewer' AND z->'workspace_role'='null'::jsonb) THEN RAISE EXCEPTION 'candidate missing';END IF;
+ PERFORM os_v1.organization_request_v13(a,w,d,NULL,'workspace_member_grant',p,false,w,d);
+ IF jsonb_array_length(os_v1.organization_request_v13(v,w,d,NULL,'workspace_list','{}',false,w,d)->'workspaces')<>2 THEN RAISE EXCEPTION 'grant did not expose workspace';END IF;
+ q:=os_v1.organization_request_v13(v,child,child_d,NULL,'list','{}',false,w,d);
+ IF jsonb_array_length(q)<>1 OR q->0->>'id' IS DISTINCT FROM visible_board::text THEN RAISE EXCEPTION 'private board visibility changed';END IF;
+ BEGIN PERFORM os_v1.organization_request_v13(v,child,child_d,private_board,'read','{}',false,w,d);RAISE EXCEPTION 'private board exposed';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM os_v1.organization_request_v13(a,w,d,NULL,'workspace_member_grant',p,false,w,d);RAISE EXCEPTION 'duplicate grant';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ IF (SELECT count(*) FROM os_v1.workspace_grant_events WHERE home_workspace_id=w)<>1 THEN RAISE EXCEPTION 'audit record missing';END IF;
+END $$;
+SET LOCAL ROLE os_v1_api;
+DO $$ BEGIN BEGIN PERFORM count(*) FROM os_v1.workspace_grant_events;RAISE EXCEPTION 'direct audit access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;END $$;
+RESET ROLE;
+ROLLBACK;
