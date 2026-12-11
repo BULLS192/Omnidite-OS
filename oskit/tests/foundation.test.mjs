@@ -174,3 +174,12 @@ test('compound board conditions handle typed comparisons and missing values',asy
  const row={name:'Build prototype',effort:0,due:'2026-12-12',member:'a',missing:null};const rules=[{field:'name',kind:'text',op:'contains',value:'BUILD'},{field:'effort',kind:'number',op:'gte',value:0},{field:'due',kind:'date',op:'lt',value:'2026-12-13'}];
  assert.equal(matchBoardConditions(row,rules),true);assert.equal(matchBoardConditions(row,[...rules,{field:'member',kind:'identity',op:'eq',value:'b'}]),false);assert.equal(matchBoardConditions(row,[...rules,{field:'member',kind:'identity',op:'eq',value:'b'}],'any'),true);assert.equal(matchBoardConditions(row,[{field:'missing',kind:'number',op:'neq',value:1}]),false);assert.equal(matchBoardConditions(row,[{field:'missing',kind:'text',op:'empty'}]),true);assert.equal(matchBoardConditions(row,[{field:'due',kind:'date',op:'lt',value:'2026-02-30'}]),false);assert.equal(compareBoardValues(0,10,'number','asc'),-1);assert.equal(compareBoardValues(null,10,'number','desc'),1);assert.equal(compareBoardValues('Item 2','Item 10','text'),-1);
 });
+
+test('clipboard export preserves numeric values and neutralizes spreadsheet formulas and control separators',async()=>{
+ const {clipboardTsvCell}=await import('../ui.mjs');
+ assert.equal(clipboardTsvCell(null),'');
+ assert.equal(clipboardTsvCell(-12),'-12');
+ assert.equal(clipboardTsvCell('alpha\tbeta\ngamma'),'alpha beta gamma');
+ for(const text of ['=1+1','+SUM(A1)','-1+2','@SUM(A1)','  =1+1'])assert.equal(clipboardTsvCell(text),"'"+text);
+ assert.equal(clipboardTsvCell('2026-12-11'),'2026-12-11');
+});
