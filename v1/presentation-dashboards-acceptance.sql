@@ -1,0 +1,31 @@
+BEGIN;
+DO $$
+DECLARE w uuid;d uuid;b uuid;c uuid;b2 uuid;c2 uuid;dash uuid;q jsonb;p jsonb;a text:=repeat('3',64);v text:=repeat('4',64);
+BEGIN
+ INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Presentation fixture') RETURNING id INTO w;
+ INSERT INTO os_v1.datasets(workspace_id,kind) VALUES(w,'active') RETURNING id INTO d;
+ INSERT INTO os_v1.memberships VALUES(w,'display-owner','owner'),(w,'display-viewer','viewer');
+ INSERT INTO os_v1.access_tokens(digest,workspace_id,principal_id,expires_at) VALUES(a,w,'display-owner',now()+interval '1 day'),(v,w,'display-viewer',now()+interval '1 day');
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Visible','workspace') RETURNING id INTO b;
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(w,d,'Private','private') RETURNING id INTO b2;
+ INSERT INTO os_v1.columns(workspace_id,dataset_id,board_id,name,kind,position,config) VALUES(w,d,b,'Status','status',0,'{"labels":[{"name":"Done","color":"#123456"}]}') RETURNING id INTO c;
+ INSERT INTO os_v1.columns(workspace_id,dataset_id,board_id,name,kind,position) VALUES(w,d,b2,'Other','text',0) RETURNING id INTO c2;
+ p:=jsonb_build_object('column_id',c,'description','Delivery status','width',220,'alignment','center','expected',NULL);
+ BEGIN PERFORM os_v1.board_request_v24(v,w,d,b,'column_presentation_save',p);RAISE EXCEPTION 'viewer saved column';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM os_v1.board_request_v24(a,w,d,b,'column_presentation_save',p||jsonb_build_object('column_id',c2));RAISE EXCEPTION 'foreign column changed';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ PERFORM os_v1.organization_request_v12(a,w,d,b,'column_presentation_save',p,false,w,d);
+ q:=os_v1.board_request_v24(v,w,d,b,'read','{}');
+ IF q->'columns'->0->'config'->'presentation'->>'width' IS DISTINCT FROM '220' OR q->'columns'->0->'config'->'labels'->0->>'name' IS DISTINCT FROM 'Done' THEN RAISE EXCEPTION 'presentation missing or config overwritten';END IF;
+ BEGIN PERFORM os_v1.board_request_v24(a,w,d,b,'column_presentation_save',p);RAISE EXCEPTION 'stale metadata accepted';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ q:=os_v1.board_request_v24(a,w,d,NULL,'dashboard_create',jsonb_build_object('name','Shared fixture','board_ids',jsonb_build_array(b)));dash:=(q->>'id')::uuid;
+ p:=jsonb_build_object('dashboard_id',dash,'revision',1,'widgets','["progress","remaining","total"]'::jsonb);
+ BEGIN PERFORM os_v1.board_request_v24(v,w,d,NULL,'dashboard_layout_save',p);RAISE EXCEPTION 'viewer saved dashboard';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM os_v1.organization_request_v12(a,w,d,NULL,'dashboard_layout_save',p,false,w,d);
+ q:=os_v1.board_request_v24(v,w,d,NULL,'dashboard_read',jsonb_build_object('dashboard_id',dash));
+ IF q->'widgets' IS DISTINCT FROM p->'widgets' OR q->>'revision' IS DISTINCT FROM '2' THEN RAISE EXCEPTION 'layout mismatch';END IF;
+ BEGIN PERFORM os_v1.board_request_v24(a,w,d,NULL,'dashboard_layout_save',p);RAISE EXCEPTION 'stale layout';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ BEGIN PERFORM os_v1.board_request_v24(a,w,d,NULL,'dashboard_layout_save',p||'{"revision":2,"widgets":["total","total"]}');RAISE EXCEPTION 'duplicate widgets';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ q:=os_v1.board_request_v24(a,w,d,NULL,'dashboard_create',jsonb_build_object('name','Private fixture','board_ids',jsonb_build_array(b2)));
+ BEGIN PERFORM os_v1.board_request_v24(v,w,d,NULL,'dashboard_read',jsonb_build_object('dashboard_id',q->>'id'));RAISE EXCEPTION 'private dashboard visible';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+END $$;
+ROLLBACK;

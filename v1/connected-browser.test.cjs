@@ -308,10 +308,28 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await board.getByRole('button',{name:'Create dashboard',exact:true}).click();
   await board.getByRole('heading',{name:'Operations fixture dashboard',exact:true}).waitFor();
   await board.getByText('Completion',{exact:true}).waitFor();
+  await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  await board.getByRole('button',{name:'Customize dashboard',exact:true}).click();
+  await board.getByLabel('Show widget Remaining',{exact:true}).check();
+  await board.getByLabel('Show widget Completion by board',{exact:true}).check();
+  await board.getByRole('button',{name:'Save dashboard layout',exact:true}).click();
+  await board.locator('[data-widget="remaining"]').waitFor();
+  await board.locator('[data-widget="progress"]').waitFor();
+  await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+
   await sidebar.getByRole('button',{name:'▤ Fixture board',exact:true}).click();
   await board.getByRole('heading',{name:'Fixture board',exact:true}).waitFor();
 
   await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  await board.getByRole('button',{name:'Column settings for Status',exact:true}).first().click();
+  await board.getByLabel('Column description',{exact:true}).fill('Synthetic delivery status');
+  await board.getByLabel('Column width (pixels)',{exact:true}).fill('220');
+  await board.getByLabel('Column alignment',{exact:true}).selectOption('center');
+  await board.getByRole('button',{name:'Save column settings',exact:true}).click();
+  await board.locator('th[title="Synthetic delivery status"]').first().waitFor();
+  await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  assert.equal(await board.locator('th[title="Synthetic delivery status"]').first().evaluate(el=>el.style.minWidth),'220px');
+
   await board.getByRole('button',{name:'Persistent connected task',exact:true}).click();
   await board.getByRole('textbox',{name:'Connected update'}).fill('Persisted update');
   await board.getByRole('button',{name:'Post update',exact:true}).click();
