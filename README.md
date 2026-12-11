@@ -1,4 +1,20 @@
-# Omnidite OS V0.1 — Project 001
+# Omnidite OS — Project 001
+
+Current cloud work-management development is tracked on `feat/os-workspace-archive-v1`. The production entry point is https://os.omnidite.com. The historical V0.1/V0.2 local-pilot notes below are retained for recovery and architectural context; they do not describe the current authenticated cloud board engine.
+
+- [Approved project management → CRM → ERP roadmap](https://github.com/BULLS192/Omnidite-OS/issues/5)
+- [Enterprise PM transformation baseline](docs/ENTERPRISE-PM-TRANSFORMATION.md)
+- [Work-management compatibility and release evidence](docs/WORK-MANAGEMENT-COMPATIBILITY.md)
+- [Foundation acceptance gates](docs/V1-FOUNDATION-ACCEPTANCE.md)
+- [Phase 1 usability review](docs/PHASE-1-USABILITY-REVIEW.md)
+
+The connected cloud application and legacy local-only modules have separate persistence and authorization boundaries. Do not treat local prototype records as canonical cloud data. Production readiness is not full feature-parity acceptance. Preserve the existing HQ integration, private archive hold and release gates.
+
+---
+
+## Historical foundation notes
+
+### Omnidite OS V0.1 — Project 001
 
 This is the first standalone foundation build for Omnidite OS.
 
