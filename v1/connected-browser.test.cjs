@@ -26,6 +26,16 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await page.getByRole('combobox',{name:'Appearance theme'}).selectOption('dark');
   await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
   assert.equal(await page.locator('html').getAttribute('data-os-theme'),'dark');
+  // V2-A: verify the authenticated surface consumes the density tokens.
+  const density=page.getByRole('combobox',{name:'Interface density'});
+  const rowToken=()=>page.locator('body').evaluate(el=>getComputedStyle(el).getPropertyValue('--os-v2-row').trim());
+  assert.equal(await rowToken(),'42px');
+  await density.selectOption('compact');
+  assert.equal(await rowToken(),'34px');
+  await density.selectOption('comfortable');
+  assert.equal(await rowToken(),'50px');
+  await density.selectOption('standard');
+  assert.equal(await rowToken(),'42px');
   await page.getByRole('button',{name:'Open my profile'}).click();
   await board.getByRole('heading',{name:'My profile',exact:true}).waitFor();
   await board.getByRole('textbox',{name:'Display name'}).fill('Fixture founder');
