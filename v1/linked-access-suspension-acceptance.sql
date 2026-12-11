@@ -1,0 +1,30 @@
+BEGIN;
+DO $$
+DECLARE w uuid;d uuid;child uuid;cd uuid;b uuid;q jsonb;p jsonb;scope_key text;a text:=repeat('7',64);v text:=repeat('8',64);
+BEGIN
+ INSERT INTO os_v1.workspaces(tenant_id,name) VALUES(gen_random_uuid(),'Suspend home') RETURNING id INTO w;
+ INSERT INTO os_v1.datasets(workspace_id,kind) VALUES(w,'active') RETURNING id INTO d;
+ INSERT INTO os_v1.memberships VALUES(w,'suspend-owner','owner'),(w,'suspend-viewer','viewer');
+ INSERT INTO os_v1.access_tokens(digest,workspace_id,principal_id,expires_at) VALUES(a,w,'suspend-owner',now()+interval '1 day'),(v,w,'suspend-viewer',now()+interval '1 day');
+ q:=os_v1.organization_request_v14(a,w,d,NULL,'workspace_create','{"name":"Suspend target"}',false,w,d);child:=(q->>'id')::uuid;cd:=(q->>'dataset_id')::uuid;
+ INSERT INTO os_v1.boards(workspace_id,dataset_id,name,visibility) VALUES(child,cd,'Visible','workspace') RETURNING id INTO b;
+ PERFORM os_v1.organization_request_v14(a,w,d,NULL,'workspace_member_grant',jsonb_build_object('workspace_id',child,'principal_id','suspend-viewer','role','viewer'),false,w,d);
+ PERFORM os_v1.organization_request_v14(v,child,cd,b,'read','{}',false,w,d);
+ SELECT s.scope_digest INTO scope_key FROM os_v1.workspace_session_scopes s WHERE s.home_digest=v AND s.workspace_id=child;
+ p:=jsonb_build_object('workspace_id',child,'principal_id','suspend-viewer','suspended',true,'reason','Fixture access hold');
+ BEGIN PERFORM os_v1.organization_request_v14(v,w,d,NULL,'workspace_member_suspend',p,false,w,d);RAISE EXCEPTION 'viewer suspended member';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM os_v1.organization_request_v14(a,w,d,NULL,'workspace_member_suspend',p,false,w,d);
+ IF jsonb_array_length(os_v1.organization_request_v14(v,w,d,NULL,'workspace_list','{}',false,w,d)->'workspaces')<>1 THEN RAISE EXCEPTION 'suspended workspace visible';END IF;
+ BEGIN PERFORM os_v1.organization_request_v13(v,child,cd,b,'read','{}',false,w,d);RAISE EXCEPTION 'old router bypass';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM os_v1.board_request(scope_key,child,cd,b,'read','{}');RAISE EXCEPTION 'old scope bypass';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ q:=os_v1.organization_request_v14(a,w,d,NULL,'workspace_grant_candidates',jsonb_build_object('workspace_id',child),false,w,d);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(q->'members') z WHERE z->>'principal_id'='suspend-viewer' AND z->>'suspended'='true' AND z->>'workspace_role'='viewer') THEN RAISE EXCEPTION 'suspended member not listed';END IF;
+ PERFORM os_v1.organization_request_v14(a,w,d,NULL,'workspace_member_suspend',p||'{"suspended":false,"reason":"Restore fixture"}',false,w,d);
+ PERFORM os_v1.organization_request_v14(v,child,cd,b,'read','{}',false,w,d);
+ IF (SELECT count(*) FROM os_v1.memberships WHERE workspace_id=child)<>2 OR (SELECT count(*) FROM os_v1.workspace_access_events WHERE home_workspace_id=w)<>2 THEN RAISE EXCEPTION 'history lost';END IF;
+ BEGIN PERFORM os_v1.organization_request_v14(a,w,d,NULL,'workspace_member_suspend',p||'{"principal_id":"suspend-owner"}',false,w,d);RAISE EXCEPTION 'owner suspension';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+END $$;
+SET LOCAL ROLE os_v1_api;
+DO $$ BEGIN BEGIN PERFORM count(*) FROM os_v1.workspace_access_events;RAISE EXCEPTION 'audit direct access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;END $$;
+RESET ROLE;
+ROLLBACK;
