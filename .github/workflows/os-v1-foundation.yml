@@ -98,6 +98,8 @@ jobs:
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/cross-project-dependencies-acceptance.sql
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/029_date_automations.sql
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/date-automations-acceptance.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/030_persistent_advanced_views.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/persistent-advanced-views-acceptance.sql
           node --check v1/board-server.mjs
           node --test v1/board-server.test.mjs
       - name: Install isolated browser test runner

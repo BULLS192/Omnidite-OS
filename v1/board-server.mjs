@@ -10,7 +10,7 @@ const COOKIE='__Host-omnidite-session';
 const EXACT=['workspace_id','dataset_id','board_id','operation','payload'];
 export const BOARD_PATH='/api/v1/boards';
 export const hashToken=t=>createHash('sha256').update(t).digest('hex');
-export const dbRequest=db=>async (digest,b)=>(await db.query('select os_v1.board_request_v22($1,$2,$3,$4,$5,$6::jsonb) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload)])).rows[0].result;
+export const dbRequest=db=>async (digest,b)=>(await db.query('select os_v1.board_request_v23($1,$2,$3,$4,$5,$6::jsonb) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload)])).rows[0].result;
 async function parse(req){
  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('JSON required');
  let b;
@@ -24,7 +24,7 @@ async function parse(req){
  if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==EXACT.length||!EXACT.every(k=>Object.hasOwn(b,k))||!UUID.test(b.workspace_id)||!UUID.test(b.dataset_id)||!(OPS.has(b.operation)||AUTH_OPS.has(b.operation)||ACCOUNT_OPS.has(b.operation))||!((ROOT_OPS.has(b.operation)||AUTH_OPS.has(b.operation)||ACCOUNT_OPS.has(b.operation))?b.board_id===null:UUID.test(b.board_id))||!b.payload||typeof b.payload!=='object'||Array.isArray(b.payload))throw Error('Invalid request');
  return b;
 }
-export const dbOrganization=db=>async(digest,b,cookieMode,scope)=>(await db.query('select os_v1.organization_request_v10($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload),cookieMode,scope?.workspaceId||null,scope?.datasetId||null])).rows[0].result;
+export const dbOrganization=db=>async(digest,b,cookieMode,scope)=>(await db.query('select os_v1.organization_request_v11($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9) as result',[digest,b.workspace_id,b.dataset_id,b.board_id,b.operation,JSON.stringify(b.payload),cookieMode,scope?.workspaceId||null,scope?.datasetId||null])).rows[0].result;
 export const dbAccount=db=>async(action,digest,issued,submitted,b,p,cookieMode)=>(await db.query('select os_v1.account_request($1,$2,$3,$4,$5,$6,$7::jsonb,$8) as result',[action,digest,issued,submitted,b.workspace_id,b.dataset_id,JSON.stringify(p),cookieMode])).rows[0].result;
 export const dbAuth=db=>async(action,digest,next,b,email,password,cookieMode)=>(await db.query('select os_v1.auth_request($1,$2,$3,$4,$5,$6,$7,$8) as result',[action,digest,next,b.workspace_id,b.dataset_id,email,password,cookieMode])).rows[0].result;
 export function boardHandler(request,{scope=null,auth=null,organization=null,account=null,origin=null}={}){
