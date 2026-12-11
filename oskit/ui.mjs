@@ -702,6 +702,13 @@ export function validConnectedValue(kind,v){
  if(kind==='country')return /^[A-Z]{2}$/.test(v);
  return true;
 }
+// Export only explicit selections. Prevent spreadsheet formula execution in copied text.
+export function clipboardTsvCell(value){
+ if(value===null||value===undefined)return '';
+ if(typeof value==='number'&&Number.isFinite(value))return String(value);
+ const text=(typeof value==='object'?JSON.stringify(value):String(value)).replace(/[\t\r\n]+/g,' ');
+ return /^\s*[=+@-]/.test(text)?"'"+text:text;
+}
 export function connectedLabels(column){
  if(Array.isArray(column?.config?.labels))return column.config.labels;
  return column?.kind==='status'?[{name:'Not started',color:'#64748b'},{name:'Working on it',color:'#d97706'},{name:'Stuck',color:'#dc2626'},{name:'Done',color:'#16844b'}]:[];
@@ -1362,11 +1369,32 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
   toolbar.append(button('Advanced filters'+(advancedRules.length?' ('+advancedRules.length+')':''),'os-v1-secondary',showAdvancedFilters));if(advancedRules.length||advancedSort.length)toolbar.append(button('Clear advanced filters','os-v1-secondary',()=>{resetAdvanced();chosen.clear();draw();}));
   toolbar.append(make('span','os-v1-note',visible.length+' of '+s.items.length+' items'));body.append(toolbar);
   const stats=make('div','os-v1-stats');for(const t of [s.items.length+' items',s.items.filter(i=>stateOf(i)==='Done').length+' completed',s.items.filter(i=>stateOf(i)==='Stuck').length+' blocked'])stats.append(make('span','',t));body.append(stats);
-  if(edit&&mode==='Table'&&statusCol){
-   const bulk=make('div','os-v1-controls');const count=make('span','os-v1-note',chosen.size+' selected');
+  if(edit&&mode==='Table'){
+   const bulk=make('div','os-v1-controls os-v2-bulk-toolbar');const count=make('span','os-v1-note',chosen.size+' selected');
    bulk.append(count,button('Select visible','os-v1-secondary',()=>{for(const i of visible.slice(0,100))chosen.add(i.id);draw();}),button('Clear selection','os-v1-secondary',()=>{chosen.clear();draw();}));
-   const apply=select('Bulk status',[['','Set selected status…'],...statuses.map(v=>[v,v])],'',v=>{if(!v)return;if(!chosen.size){notice.textContent='Select items first';return;}if(chosen.size>100){notice.textContent='Select at most 100 items';return;}const item_ids=[...chosen];mutate('bulk_set_cell',{item_ids,column_id:statusCol.id,value:v});});
-   bulk.append(apply,button('Duplicate selected','os-v1-secondary',()=>{const item_ids=[...chosen];if(!item_ids.length||item_ids.length>100){notice.textContent='Select 1–100 leaf items';return;}if(s.items.some(i=>item_ids.includes(i.parent_id))){notice.textContent='Only leaf items can be duplicated in this release';return;}if(window.confirm('Copy selected items and cell values? Updates, files and dependencies are not copied.')){chosen.clear();mutate('duplicate_items',{item_ids});}}));body.append(bulk);
+   if(statusCol){const apply=select('Bulk status',[['','Set selected status…'],...statuses.map(v=>[v,v])],'',v=>{if(!v)return;if(!chosen.size){notice.textContent='Select items first';return;}if(chosen.size>100){notice.textContent='Select at most 100 items';return;}const item_ids=[...chosen];mutate('bulk_set_cell',{item_ids,column_id:statusCol.id,value:v});});bulk.append(apply);}
+   function selectedRows(){const rows=visible.filter(i=>chosen.has(i.id));if(!rows.length||rows.length>100||rows.length!==chosen.size){notice.textContent='Select 1–100 items matching the current filters.';return null;}return rows;}
+   const fill=button('Edit selected field','os-v1-secondary',()=>{
+    const rows=selectedRows();if(!rows)return;
+    const columns=s.columns.filter(c=>!hiddenColumns.has(c.id)&&['text','person','number','date','checkbox','link'].includes(c.kind));
+    const panel=editorPanel('Edit selected field');panel.append(make('p','os-v1-note','Set one supported field on '+rows.length+' selected items in one transaction. This overwrites the existing value; completion gates and permissions still apply.'));
+    if(!columns.length){panel.append(make('p','','No supported visible fields on this board.'),button('Close','os-v1-secondary',()=>panel.remove()));return;}
+    const form=make('form','os-v1-settings-form'),col=select('Bulk field',columns.map(c=>[c.id,c.name]),columns[0].id,renderValue),holder=make('div'),clear=make('input');clear.type='checkbox';clear.setAttribute('aria-label','Clear selected field values');const clearLabel=make('label','os-v1-controls','Clear selected field values');clearLabel.prepend(clear);
+    let field=null;
+    function renderValue(){const c=columns.find(c=>c.id===col.value);holder.replaceChildren();if(c.kind==='checkbox'){field=select('Bulk field value',[['true','Checked'],['false','Unchecked']],'true',()=>{});}else{field=make('input','input');field.type=c.kind==='number'?'number':c.kind==='date'?'date':c.kind==='link'?'url':'text';field.maxLength=4000;if(c.kind==='number')field.step='any';field.setAttribute('aria-label','Bulk field value');}field.required=!clear.checked;field.disabled=clear.checked;holder.append(field);}
+    clear.addEventListener('change',()=>{field.disabled=clear.checked;field.required=!clear.checked;});renderValue();
+    const save=make('button','os-v1-primary','Apply selected field');save.type='submit';form.append(make('label','','Field'),col,make('label','','New value'),holder,clearLabel,save,button('Cancel','os-v1-secondary',()=>panel.remove()));
+    form.addEventListener('submit',e=>{e.preventDefault();const c=columns.find(c=>c.id===col.value);if(!c||busy)return;let v=null;if(!clear.checked){v=c.kind==='checkbox'?field.value==='true':c.kind==='number'?Number(field.value):field.value;if(field.value===''||!validConnectedValue(c.kind,v)){notice.textContent='Enter a valid field value or select clear.';return;}}if(!window.confirm((clear.checked?'Clear ':'Set ')+c.name+' for '+rows.length+' selected items?'))return;mutate('bulk_set_cell',{item_ids:rows.map(i=>i.id),column_id:c.id,value:v});});panel.append(form);col.focus();
+   });
+   const copy=button('Copy selected rows','os-v1-secondary',()=>{
+    const rows=selectedRows();if(!rows)return;
+    const columns=s.columns.filter(c=>!hiddenColumns.has(c.id));
+    const cell=(i,c)=>{const raw=values.get(i.id+':'+c.id);if(c.kind==='connect_board')return connections.get(i.id+':'+c.id)?.target_name||'';if(['member','team'].includes(c.kind))return raw?assignmentName(c,raw):'';if(raw===null||raw===undefined)return '';return typeof raw==='number'?raw:formatValue(raw);};
+    const tsv=[['Item',...columns.map(c=>c.name)],...rows.map(i=>[i.name,...columns.map(c=>cell(i,c))])].map(row=>row.map(clipboardTsvCell).join('\t')).join('\n');
+    const panel=editorPanel('Copy selected rows');panel.append(make('p','os-v1-note',rows.length+' selected rows and '+columns.length+' visible columns. Spreadsheet-safe text; formulas are not executed. Nothing is sent to another service.'));
+    const data=make('textarea','input');data.value=tsv;data.readOnly=true;data.rows=Math.min(12,rows.length+2);data.setAttribute('aria-label','Selected rows TSV');const result=make('p','os-v1-note');result.setAttribute('aria-live','polite');panel.append(data,button('Copy to clipboard','os-v1-primary',async()=>{try{await navigator.clipboard.writeText(tsv);result.textContent='Copied to clipboard.';}catch{data.focus();data.select();result.textContent='Clipboard unavailable. Press Ctrl+C or Cmd+C to copy the selected text.';}}),button('Close copy panel','os-v1-secondary',()=>panel.remove()),result);data.focus();data.select();
+   });
+   fill.disabled=copy.disabled=!chosen.size;bulk.append(fill,copy,button('Duplicate selected','os-v1-secondary',()=>{const item_ids=[...chosen];if(!item_ids.length||item_ids.length>100){notice.textContent='Select 1–100 leaf items';return;}if(s.items.some(i=>item_ids.includes(i.parent_id))){notice.textContent='Only leaf items can be duplicated in this release';return;}if(window.confirm('Copy selected items and cell values? Updates, files and dependencies are not copied.')){chosen.clear();mutate('duplicate_items',{item_ids});}}));body.append(bulk);
   }
   const boardArea=make('div','os-v1-board-content');body.append(boardArea);
   // Native table semantics remain intact. Arrow keys move only from a focused
