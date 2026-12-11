@@ -125,8 +125,16 @@ jobs:
       - name: Connected browser to PostgreSQL acceptance
         env:
           OS_V1_BOARD_DATABASE_URL: postgresql://os_v1_fixture_login:fixture-browser-only@127.0.0.1:5432/os_fixture
+          OS_V2_SCREENSHOTS_DIR: ${{ runner.temp }}/os-v2-screenshots
         run: |
           OS_PLAYWRIGHT_MODULE="$RUNNER_TEMP/os-browser/node_modules/playwright" node v1/connected-browser.test.cjs
+      - name: Upload synthetic visual evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: V2-synthetic-visual-evidence
+          path: ${{ runner.temp }}/os-v2-screenshots/*.png
+          retention-days: 3
+          if-no-files-found: error
       - name: Independent recovery rehearsal on a second disposable database
         run: |
           docker exec "${{ job.services.postgres.id }}" pg_dump -U postgres -d os_fixture -Fc --schema=os_v1 > "$RUNNER_TEMP/os-fixture.dump"
