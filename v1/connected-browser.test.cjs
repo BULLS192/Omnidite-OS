@@ -203,6 +203,12 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await board.getByRole('button',{name:'Apply cell patch',exact:true}).click();
   await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
   assert.equal(await board.getByLabel('Due date for Renamed fixture item',{exact:true}).inputValue(),'2040-02-01');
+  await board.getByRole('button',{name:'Undo paste',exact:true}).click();
+  await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  assert.equal(await board.getByLabel('Due date for Renamed fixture item',{exact:true}).inputValue(),'');
+  await board.getByRole('button',{name:'Redo paste',exact:true}).click();
+  await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  assert.equal(await board.getByLabel('Due date for Renamed fixture item',{exact:true}).inputValue(),'2040-02-01');
   // Bulk edit two selected synthetic rows with the existing transactional API.
   await board.getByLabel('Select Renamed fixture item',{exact:true}).check();
   await board.getByLabel('Select Persistent connected task',{exact:true}).check();
