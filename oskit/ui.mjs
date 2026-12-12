@@ -713,6 +713,11 @@ export function parseGridPaste(raw){
  if(rows.some(r=>r.some(v=>v.startsWith('"')||v.length>4000)))throw Error('Quoted fields and cells over 4,000 characters are not supported.');
  return rows;
 }
+// Invert only an already committed patch. The original proposed value is the
+// expected value for undo, so later edits cannot be silently overwritten.
+export function invertCellPatch(cells){
+ return cells.map(({item_id,column_id,expected,value})=>({item_id,column_id,expected:value,value:expected}));
+}
 export const PATCH_FIELD_KINDS=['text','person','number','date','checkbox','link'];
 export function parseGridPasteValue(kind,raw){
  if(!PATCH_FIELD_KINDS.includes(kind))throw Error('Unsupported field type: '+kind);
@@ -929,14 +934,33 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
  function enterCloud(){document.body.classList.add('os-v1-authenticated');legacyGroup.open=false;entryActions.hidden=true;accountEntry.hidden=true;accountEntry.replaceChildren();pilotWorkspace.hidden=false;localSandbox.hidden=false;localSandbox.append(pilotWorkspace);cloudMenu.hidden=false;header.hidden=true;
    appearance.setCallbacks({profile:()=>openPanel('profile'),theme:theme=>{if(!api||!profile)return;run(async e=>{await api('profile_save',null,profilePayload(profile,theme));if(e!==epoch)return;setProfile(await api('profile_read'));if(panelMode==='profile')draw();});}});
  }
- function leaveCloud(){resetAdvanced();document.body.classList.remove('os-v1-authenticated');legacyGroup.open=true;localSandbox.before(pilotWorkspace);localSandbox.hidden=true;cloudMenu.hidden=true;cloudMenu.replaceChildren();header.hidden=false;appearance.setCallbacks();appearance.setProfile(null);profile=null;teams=[];templates=[];inbox=[];dashboards=[];dashboardData=null;directory=null;recycleRows=[];recycleMore=false;panelMode='boards';navData={favorites:[],recent:[]};searchTerm='';searchResults=null;pendingItem=null;overviewFilter='all';overviewMine=false;overviewQuery='';programData=null;resourceData=null;dependencyData=null;baselineHistory=null;selectedBaseline=null;closedFolders.clear();boardTreeQuery='';closedGroups.clear();closedItems.clear();selectedView=null;hiddenColumns.clear();}
+ function leaveCloud(){clearPatchHistory();resetAdvanced();document.body.classList.remove('os-v1-authenticated');legacyGroup.open=true;localSandbox.before(pilotWorkspace);localSandbox.hidden=true;cloudMenu.hidden=true;cloudMenu.replaceChildren();header.hidden=false;appearance.setCallbacks();appearance.setProfile(null);profile=null;teams=[];templates=[];inbox=[];dashboards=[];dashboardData=null;directory=null;recycleRows=[];recycleMore=false;panelMode='boards';navData={favorites:[],recent:[]};searchTerm='';searchResults=null;pendingItem=null;overviewFilter='all';overviewMine=false;overviewQuery='';programData=null;resourceData=null;dependencyData=null;baselineHistory=null;selectedBaseline=null;closedFolders.clear();boardTreeQuery='';closedGroups.clear();closedItems.clear();selectedView=null;hiddenColumns.clear();}
  const closedFolders=new Set();let boardTreeQuery='';
+ // History is deliberately transient and scoped to the current authenticated
+ // board. It never stores cell values in localStorage or another workspace.
+ let patchHistory={board:null,undo:[],redo:[]};
+ function clearPatchHistory(){patchHistory={board:null,undo:[],redo:[]};}
+ function commitPatch(cells,direction='new'){
+  if(busy||!active||!snapshot?.editable)return;
+  if(patchHistory.board!==active){clearPatchHistory();patchHistory.board=active;}
+  const boardId=active,history=patchHistory,patch=cells.map(c=>({...c}));
+  return run(async e=>{
+   await api('patch_cells',boardId,{cells:patch});
+   if(e!==epoch||active!==boardId||history!==patchHistory)return;
+   if(direction==='undo'){history.undo.pop();history.redo.push(invertCellPatch(patch));}
+   else if(direction==='redo'){history.redo.pop();history.undo.push(invertCellPatch(patch));}
+   else{history.undo.push(invertCellPatch(patch));history.redo.length=0;}
+   if(history.undo.length>10)history.undo.shift();
+   if(history.redo.length>10)history.redo.shift();
+   await refresh(e);
+  });
+ }
  const ask=(label,initial='')=>window.prompt(label,initial)?.trim()||null;
  function resetLocal(){leaveCloud();entryActions.hidden=false;accountEntry.hidden=true;accountEntry.replaceChildren();sessionActive=false;onlyMine=false;workRows=[];workMore=false;chosen.clear();mode='Table';query='';filter='';epoch++;api=null;homeApi=null;workspaceCatalog=null;ctx=null;active=null;snapshot=null;body.replaceChildren();form.hidden=false;credential.value='';password.value='';loginMode(false);notice.textContent='Disconnected.';}
  async function reset(){if(busy)return;if(sessionActive){try{await (homeApi||api)('auth_logout');}catch(err){notice.textContent='Could not sign out securely. Reconnect to the service and retry.';return;}}resetLocal();}
  async function run(fn){if(busy)return;const e=epoch;busy=true;appearance.setBusy(true);notice.textContent='Working…';try{await fn(e);if(e===epoch)notice.textContent='Connected · database-backed records';}catch(err){if(e===epoch)notice.textContent=err.message;}finally{busy=false;appearance.setBusy(false);}}
  async function loadWork(e,append=false){const after=append?workRows.at(-1):null;const page=await api('work_items',null,after?{after_board:after.board_id,after_item:after.id}:{});if(e!==epoch)return;workRows=append?[...workRows,...page.items]:page.items;workMore=page.has_more===true;mode='My Work';draw();}
- async function load(id,e,record=false){const s=await api('read',id);if(record){await api('record_open',null,{board_id:id});const n=await api('navigation');if(e!==epoch)return;navData=n;}if(e!==epoch)return;if(active!==id){chosen.clear();query='';filter='';selectedView=null;hiddenColumns.clear();sort='Position';}active=id;snapshot=s;draw();}
+ async function load(id,e,record=false){const s=await api('read',id);if(record){await api('record_open',null,{board_id:id});const n=await api('navigation');if(e!==epoch)return;navData=n;}if(e!==epoch)return;if(active!==id){clearPatchHistory();chosen.clear();query='';filter='';selectedView=null;hiddenColumns.clear();sort='Position';}active=id;snapshot=s;draw();}
  function openBoard(id,item=null){resetAdvanced();go(view.id,'Connected boards');run(async e=>{panelMode='boards';mode='Table';query='';filter='';selectedView=null;hiddenColumns.clear();sort='Position';pendingItem=item;await load(id,e,true);});}
  function favoriteBoard(id){run(async e=>{await api('set_favorite',null,{board_id:id,favorite:!navData.favorites.some(x=>x.id===id)});const n=await api('navigation');if(e!==epoch)return;navData=n;draw();});}
  async function refresh(e){const rows=await api('list');if(e!==epoch)return;ctx.boards=rows;const n=await api('navigation');if(e!==epoch)return;navData=n;if(active&&!rows.some(x=>x.id===active)){active=null;snapshot=null;}if(active)await load(active,e);else draw();if(mode==='My Work')await loadWork(e);}
@@ -1437,7 +1461,7 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
     panel.append(make('p','os-v1-note','Choose the first visible item and column. Paste tab-separated cells without headers; blanks clear values. Up to 100 cells within one displayed group. Text, people (text), numbers, dates, checkboxes and links only. Review before applying.'));
     if(!rows.length||!columns.length){panel.append(make('p','','No visible cells to edit.'),button('Close','os-v1-secondary',()=>panel.remove()));return;}
     const start=select('Paste starting item',rows.map(i=>[i.id,i.name]),rows[0].id,resetPreview),column=select('Paste starting column',columns.map(c=>[c.id,c.name]),columns[0].id,resetPreview),input=make('textarea','input');input.rows=5;input.setAttribute('aria-label','Spreadsheet TSV to paste');input.placeholder='Paste cells here';
-    const result=make('div'),apply=button('Apply cell patch','os-v1-primary',()=>{if(!patch||busy)return;const payload={cells:patch};run(async e=>{await api('patch_cells',active,payload);if(e===epoch)await refresh(e);});});apply.disabled=true;
+    const result=make('div'),apply=button('Apply cell patch','os-v1-primary',()=>{if(!patch||busy)return;commitPatch(patch);});apply.disabled=true;
     let patch=null;function resetPreview(){patch=null;apply.disabled=true;result.replaceChildren();}
     input.addEventListener('input',resetPreview);
     const preview=button('Preview cell patch','os-v1-secondary',()=>{resetPreview();try{const matrix=parseGridPaste(input.value),group=rowGroups.find(g=>g.some(i=>i.id===start.value)),rowIndex=group.findIndex(i=>i.id===start.value),colIndex=columns.findIndex(c=>c.id===column.value);
@@ -1447,7 +1471,12 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
     }catch(e){result.append(make('p','os-v1-save-error',e.message));}});
     panel.append(start,column,input,preview,result,apply,button('Cancel paste','os-v1-secondary',()=>panel.remove()));input.focus();
    });
-   fill.disabled=copy.disabled=!chosen.size;bulk.append(fill,copy,paste,button('Duplicate selected','os-v1-secondary',()=>{const item_ids=[...chosen];if(!item_ids.length||item_ids.length>100){notice.textContent='Select 1–100 leaf items';return;}if(s.items.some(i=>item_ids.includes(i.parent_id))){notice.textContent='Only leaf items can be duplicated in this release';return;}if(window.confirm('Copy selected items and cell values? Updates, files and dependencies are not copied.')){chosen.clear();mutate('duplicate_items',{item_ids});}}));body.append(bulk);
+   if(patchHistory.board!==active){clearPatchHistory();patchHistory.board=active;}
+   const undo=button('Undo paste','os-v1-secondary',()=>{const patch=patchHistory.undo.at(-1);if(patch&&!busy)commitPatch(patch,'undo');});
+   const redo=button('Redo paste','os-v1-secondary',()=>{const patch=patchHistory.redo.at(-1);if(patch&&!busy)commitPatch(patch,'redo');});
+   undo.disabled=!patchHistory.undo.length;redo.disabled=!patchHistory.redo.length;
+   undo.title='Undo last committed spreadsheet paste (current board session only)';redo.title='Redo last undone spreadsheet paste (current board session only)';
+   fill.disabled=copy.disabled=!chosen.size;bulk.append(fill,copy,paste,undo,redo,button('Duplicate selected','os-v1-secondary',()=>{const item_ids=[...chosen];if(!item_ids.length||item_ids.length>100){notice.textContent='Select 1–100 leaf items';return;}if(s.items.some(i=>item_ids.includes(i.parent_id))){notice.textContent='Only leaf items can be duplicated in this release';return;}if(window.confirm('Copy selected items and cell values? Updates, files and dependencies are not copied.')){chosen.clear();mutate('duplicate_items',{item_ids});}}));body.append(bulk);
   }
   const boardArea=make('div','os-v1-board-content');body.append(boardArea);
   // Native table semantics remain intact. Arrow keys move only from a focused
