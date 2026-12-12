@@ -106,6 +106,8 @@ jobs:
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/linked-workspace-grants-acceptance.sql
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/033_linked_access_suspension.sql
           docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/linked-access-suspension-acceptance.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/034_guarded_cell_patch.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d os_fixture -v ON_ERROR_STOP=1 < v1/guarded-cell-patch-acceptance.sql
           node --check v1/board-server.mjs
           node --test v1/board-server.test.mjs
       - name: Install isolated browser test runner

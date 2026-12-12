@@ -703,6 +703,27 @@ export function validConnectedValue(kind,v){
  return true;
 }
 // Export only explicit selections. Prevent spreadsheet formula execution in copied text.
+// Deliberately bounded plain TSV; quoted/multiline fields are not supported.
+export function parseGridPaste(raw){
+ if(typeof raw!=='string'||!raw.length||new TextEncoder().encode(raw).length>24000)throw Error('Paste 1–100 plain TSV cells (maximum 24 KB).');
+ const text=raw.replace(/\r\n/g,'\n').replace(/\n$/,'');
+ if(/[\r\u0000]/.test(text))throw Error('Unsupported clipboard characters.');
+ const rows=text.split('\n').map(line=>line.split('\t')),width=rows[0].length;
+ if(!width||rows.some(r=>r.length!==width)||rows.length*width>100)throw Error('Paste must be a rectangle of at most 100 cells.');
+ if(rows.some(r=>r.some(v=>v.startsWith('"')||v.length>4000)))throw Error('Quoted fields and cells over 4,000 characters are not supported.');
+ return rows;
+}
+export const PATCH_FIELD_KINDS=['text','person','number','date','checkbox','link'];
+export function parseGridPasteValue(kind,raw){
+ if(!PATCH_FIELD_KINDS.includes(kind))throw Error('Unsupported field type: '+kind);
+ if(raw==='')return null;
+ let value=raw;
+ if(kind==='number'){if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw.trim()))throw Error('Invalid number');value=Number(raw);}
+ if(kind==='checkbox'){if(!/^(true|false|1|0)$/i.test(raw.trim()))throw Error('Use true, false, 1 or 0 for checkbox');value=/^(true|1)$/i.test(raw.trim());}
+ if(!validConnectedValue(kind,value))throw Error('Invalid '+kind+' value');
+ return value;
+}
+
 export function clipboardTsvCell(value){
  if(value===null||value===undefined)return '';
  if(typeof value==='number'&&Number.isFinite(value))return String(value);
@@ -1409,7 +1430,24 @@ export function mountConnectedBoards({main,nav,tree,go,make,button,appearance,pi
     const panel=editorPanel('Copy selected rows');panel.append(make('p','os-v1-note',rows.length+' selected rows and '+columns.length+' visible columns. Spreadsheet-safe text; formulas are not executed. Nothing is sent to another service.'));
     const data=make('textarea','input');data.value=tsv;data.readOnly=true;data.rows=Math.min(12,rows.length+2);data.setAttribute('aria-label','Selected rows TSV');const result=make('p','os-v1-note');result.setAttribute('aria-live','polite');panel.append(data,button('Copy to clipboard','os-v1-primary',async()=>{try{await navigator.clipboard.writeText(tsv);result.textContent='Copied to clipboard.';}catch{data.focus();data.select();result.textContent='Clipboard unavailable. Press Ctrl+C or Cmd+C to copy the selected text.';}}),button('Close copy panel','os-v1-secondary',()=>panel.remove()),result);data.focus();data.select();
    });
-   fill.disabled=copy.disabled=!chosen.size;bulk.append(fill,copy,button('Duplicate selected','os-v1-secondary',()=>{const item_ids=[...chosen];if(!item_ids.length||item_ids.length>100){notice.textContent='Select 1–100 leaf items';return;}if(s.items.some(i=>item_ids.includes(i.parent_id))){notice.textContent='Only leaf items can be duplicated in this release';return;}if(window.confirm('Copy selected items and cell values? Updates, files and dependencies are not copied.')){chosen.clear();mutate('duplicate_items',{item_ids});}}));body.append(bulk);
+   const paste=button('Paste cells','os-v1-secondary',()=>{
+    if(busy)return;
+    const columns=s.columns.filter(c=>!hiddenColumns.has(c.id)),tables=[...body.querySelectorAll('.os-v1-board-content .os-v1-group tbody')],rowGroups=tables.map(t=>[...t.rows].map(r=>s.items.find(i=>i.id===r.querySelector('[data-connected-item]')?.dataset.connectedItem)).filter(Boolean)).filter(r=>r.length);
+    const rows=rowGroups.flat(),panel=editorPanel('Paste spreadsheet cells');
+    panel.append(make('p','os-v1-note','Choose the first visible item and column. Paste tab-separated cells without headers; blanks clear values. Up to 100 cells within one displayed group. Text, people (text), numbers, dates, checkboxes and links only. Review before applying.'));
+    if(!rows.length||!columns.length){panel.append(make('p','','No visible cells to edit.'),button('Close','os-v1-secondary',()=>panel.remove()));return;}
+    const start=select('Paste starting item',rows.map(i=>[i.id,i.name]),rows[0].id,resetPreview),column=select('Paste starting column',columns.map(c=>[c.id,c.name]),columns[0].id,resetPreview),input=make('textarea','input');input.rows=5;input.setAttribute('aria-label','Spreadsheet TSV to paste');input.placeholder='Paste cells here';
+    const result=make('div'),apply=button('Apply cell patch','os-v1-primary',()=>{if(!patch||busy)return;const payload={cells:patch};run(async e=>{await api('patch_cells',active,payload);if(e===epoch)await refresh(e);});});apply.disabled=true;
+    let patch=null;function resetPreview(){patch=null;apply.disabled=true;result.replaceChildren();}
+    input.addEventListener('input',resetPreview);
+    const preview=button('Preview cell patch','os-v1-secondary',()=>{resetPreview();try{const matrix=parseGridPaste(input.value),group=rowGroups.find(g=>g.some(i=>i.id===start.value)),rowIndex=group.findIndex(i=>i.id===start.value),colIndex=columns.findIndex(c=>c.id===column.value);
+     if(rowIndex+matrix.length>group.length||colIndex+matrix[0].length>columns.length)throw Error('Paste exceeds visible rows or columns in this group.');
+     const next=[],list=make('div');for(let y=0;y<matrix.length;y++)for(let x=0;x<matrix[y].length;x++){const i=group[rowIndex+y],c=columns[colIndex+x],value=parseGridPasteValue(c.kind,matrix[y][x]),expected=values.get(i.id+':'+c.id)??null;next.push({item_id:i.id,column_id:c.id,expected,value});list.append(make('p','os-v1-note',i.name+' / '+c.name+': '+formatValue(expected)+' → '+formatValue(value)));}
+     if(new TextEncoder().encode(JSON.stringify({cells:next})).length>30000)throw Error('Patch payload too large; paste fewer cells.');patch=next;result.append(make('strong','',next.length+' cells to update'),list);apply.disabled=false;
+    }catch(e){result.append(make('p','os-v1-save-error',e.message));}});
+    panel.append(start,column,input,preview,result,apply,button('Cancel paste','os-v1-secondary',()=>panel.remove()));input.focus();
+   });
+   fill.disabled=copy.disabled=!chosen.size;bulk.append(fill,copy,paste,button('Duplicate selected','os-v1-secondary',()=>{const item_ids=[...chosen];if(!item_ids.length||item_ids.length>100){notice.textContent='Select 1–100 leaf items';return;}if(s.items.some(i=>item_ids.includes(i.parent_id))){notice.textContent='Only leaf items can be duplicated in this release';return;}if(window.confirm('Copy selected items and cell values? Updates, files and dependencies are not copied.')){chosen.clear();mutate('duplicate_items',{item_ids});}}));body.append(bulk);
   }
   const boardArea=make('div','os-v1-board-content');body.append(boardArea);
   // Native table semantics remain intact. Arrow keys move only from a focused

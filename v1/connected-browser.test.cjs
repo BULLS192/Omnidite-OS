@@ -193,6 +193,16 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
   await board.getByLabel('Rename Inline fixture item',{exact:true}).fill('Renamed fixture item');
   await board.getByLabel('Rename Inline fixture item',{exact:true}).press('Enter');
   await board.getByRole('button',{name:'Renamed fixture item',exact:true}).waitFor();
+  // Guarded paste: preview and commit a one-cell rectangle, then clear it.
+  await board.getByRole('button',{name:'Paste cells',exact:true}).click();
+  await board.getByLabel('Paste starting item',{exact:true}).selectOption({label:'Renamed fixture item'});
+  await board.getByLabel('Paste starting column',{exact:true}).selectOption({label:'Due date'});
+  await board.getByLabel('Spreadsheet TSV to paste',{exact:true}).fill('2040-02-01');
+  await board.getByRole('button',{name:'Preview cell patch',exact:true}).click();
+  await board.getByText('1 cells to update',{exact:true}).waitFor();
+  await board.getByRole('button',{name:'Apply cell patch',exact:true}).click();
+  await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+  assert.equal(await board.getByLabel('Due date for Renamed fixture item',{exact:true}).inputValue(),'2040-02-01');
   // Bulk edit two selected synthetic rows with the existing transactional API.
   await board.getByLabel('Select Renamed fixture item',{exact:true}).check();
   await board.getByLabel('Select Persistent connected task',{exact:true}).check();

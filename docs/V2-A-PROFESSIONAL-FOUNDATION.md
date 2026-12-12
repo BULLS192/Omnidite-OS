@@ -25,3 +25,7 @@ Use exact head isolated foundation CI, including SQL and authenticated browser f
 
 ## Continuation
 Issue #5 remains canonical. Continue V2-01–10 before Phase C. Sidebar width and density are browser-local. Column resizing controls minimum width, not absolute width. Bulk edits are restricted to supported writable types and selected filtered items. Global cross-workspace discovery is not implied by workspace board search. Preserve existing Phase 1 evidence and HQ integration; PM before CRM and ERP. Full A/B acceptance remains open.
+
+## December 12 execution package
+- Navigation/quick-create candidate ba153563af0e796c50b97d46405bfe4b2b9f9648: exact CI 48784545052 passed; production dpl_DDAhD28fa1E2eU1AxqgjXGAxAo26 READY, alias os.omnidite.com verified.
+- Guarded multi-cell patch candidate: explicit plain TSV preview, 100-cell cap, one displayed group, six existing writable scalar types, blank clears, expected-value validation under dataset lock and atomic existing typed writes. Migration 034, isolated SQL and browser acceptance required before release. No undo/redo yet; quoted TSV and other field types are excluded. Full A/B acceptance remains open.
