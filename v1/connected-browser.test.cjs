@@ -177,6 +177,10 @@ const {chromium}=require(process.env.OS_PLAYWRIGHT_MODULE);
    assert.equal(await page.locator('.sidebar').isVisible(),false);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
    await screenshot(page,'04-board-light-390');
+   await theme.selectOption('dark');await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
+   assert.equal(await page.locator('html').getAttribute('data-os-theme'),'dark');
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   await screenshot(page,'05-board-dark-390');
    await page.setViewportSize({width:1440,height:900});if(!await page.locator('.sidebar').isVisible())await toggle.click();
    await theme.selectOption('dark');await board.getByRole('status').getByText('Connected · database-backed records').waitFor();
   }
