@@ -1,0 +1,28 @@
+/* Omnidite portfolio privacy UI v1. Isolated from application styles. */
+.op-root,.op-launcher{--op-bg:#fff;--op-ink:#142333;--op-muted:#506173;--op-accent:#244a68;--op-line:#d1dce4;--op-button-ink:#fff;--op-focus:#0065a8;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;line-height:1.5;box-sizing:border-box}
+.op-root *, .op-launcher{box-sizing:border-box}
+.op-root.op-black,.op-launcher.op-black{--op-accent:#202020;--op-ink:#171717;--op-muted:#555;--op-line:#d5d5d5;--op-focus:#245f9e}
+.op-root.op-green,.op-launcher.op-green{--op-accent:#27584a;--op-ink:#142a24;--op-muted:#446357;--op-line:#c7d8ce;--op-focus:#1a6a52}
+.op-root.op-dark,.op-launcher.op-dark{--op-bg:#101b29;--op-ink:#f1f6fb;--op-muted:#bdd0df;--op-accent:#254e71;--op-line:#465c72;--op-focus:#9fcfff}
+.op-root{position:fixed;z-index:2147483000;left:0;right:0;bottom:0;color:var(--op-ink);pointer-events:none}
+.op-panel{pointer-events:auto;display:flex;align-items:center;justify-content:space-between;gap:24px;background:var(--op-bg);color:var(--op-ink);padding:18px clamp(16px,3vw,44px) max(18px,env(safe-area-inset-bottom));border-top:1px solid var(--op-line);box-shadow:0 -5px 28px #0002;max-height:72vh;overflow:auto;text-align:left}
+.op-copy{flex:1;min-width:0}
+.op-title{font:700 17px/1.25 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;color:var(--op-ink)!important;margin:0 0 6px!important;letter-spacing:normal!important;text-transform:none!important}
+.op-description,.op-category p,.op-note{font:400 13px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;color:var(--op-muted)!important;margin:0!important}
+.op-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:0 1 auto;justify-content:flex-end}
+.op-button,.op-launcher{appearance:none;border:1px solid var(--op-accent);border-radius:999px;padding:10px 15px;min-height:42px;cursor:pointer;background:var(--op-bg);color:var(--op-ink);font:650 13px/1.3 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;text-transform:none;white-space:normal;text-align:center}
+.op-root .op-primary{background:var(--op-accent);color:var(--op-button-ink)}
+.op-button:hover,.op-launcher:hover{filter:brightness(.94)}
+.op-button:focus-visible,.op-launcher:focus-visible,.op-link:focus-visible,.op-category input:focus-visible{outline:3px solid var(--op-focus);outline-offset:3px}
+.op-link{display:inline-block;font:600 12px/1.4 system-ui,sans-serif;color:var(--op-accent);text-decoration:underline;margin-top:5px}
+.op-dark .op-link{color:#a7d1fa}
+.op-categories{display:grid;gap:8px;margin:12px 0 4px}
+.op-category{display:flex;justify-content:space-between;align-items:center;gap:15px;padding:10px 0;border-top:1px solid var(--op-line)}
+.op-category strong{font:650 13px/1.4 system-ui,sans-serif;color:var(--op-ink)}
+.op-category input{width:20px;height:20px;flex:0 0 auto;accent-color:var(--op-accent)}
+.op-active{font:650 12px/1.3 system-ui,sans-serif;white-space:nowrap;color:var(--op-muted)}
+.op-launcher{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:12px;z-index:2147482999;min-height:34px;padding:7px 12px;box-shadow:0 2px 12px #0002}
+.op-launcher.op-footer-link{position:static;z-index:auto;min-height:36px;margin:5px 8px;box-shadow:none}
+.op-launcher[hidden]{display:none!important}
+@media(max-width:760px){.op-panel{display:block;padding:15px 16px max(15px,env(safe-area-inset-bottom))}.op-actions{margin-top:12px;justify-content:stretch;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.op-actions button:first-child:nth-last-child(3){grid-column:1/-1}.op-button{padding:10px 8px;font-size:12px!important}}
+@media print{.op-root,.op-launcher{display:none!important}}

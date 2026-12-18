@@ -1,6 +1,7 @@
 /* Offline static shell only. Records are stored by the OS Core separately. */
-const CACHE='omnidite-os-shell-v1-phase1-workspace-suspension';
+const CACHE='omnidite-os-shell-v1-privacy-consent';
 const FILES=[
+  '/privacy-consent.js','/privacy-consent.css',
   '/', '/index.html', '/styles.css', '/seed.js', '/app.js',
   '/oskit/ui.css','/oskit/access.css','/oskit/boot.mjs',
   '/oskit/core.mjs','/oskit/ui.mjs','/oskit/profiles/omnidite.mjs',
